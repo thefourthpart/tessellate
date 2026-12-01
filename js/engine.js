@@ -1,0 +1,443 @@
+/* Tessellate engine: compiles a ceremony script into timed per-avatar tracks,
+   then answers "what does the lodge look like at time t?" as a pure function. */
+(function () {
+  'use strict';
+  const T = (window.Tessellate = window.Tessellate || {});
+
+  // Screen-space headings (degrees). The plan follows the MetGL deck: East on the left, South at the top.
+  const DIRS = { E: 180, W: 0, S: -90, N: 90 };
+  const DEFAULT_SPEED = 85; // plan units per second
+  const BEAT_GAP = 0.6;     // breathing space after each beat
+  const MIN_BEAT = 1.2;
+
+  const toDeg = (r) => (r * 180) / Math.PI;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const smooth = (u) => u * u * (3 - 2 * u);
+  const avg = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+
+  function lerpAngle(a, b, u) {
+    let d = ((b - a + 540) % 360) - 180;
+    return a + d * u;
+  }
+
+  class Path {
+    constructor(points) {
+      this.pts = [];
+      points.forEach((p) => {
+        if (!this.pts.length || dist(p, this.pts[this.pts.length - 1]) > 0.01) this.pts.push([p[0], p[1]]);
+      });
+      this.cum = [0];
+      for (let i = 1; i < this.pts.length; i++) this.cum.push(this.cum[i - 1] + dist(this.pts[i - 1], this.pts[i]));
+      this.L = this.cum[this.cum.length - 1];
+    }
+    at(s) {
+      const p = this.pts;
+      if (p.length === 1) return p[0].slice();
+      s = clamp(s, 0, this.L);
+      let i = 0;
+      while (i < p.length - 2 && this.cum[i + 1] < s) i++;
+      const seg = this.cum[i + 1] - this.cum[i] || 1;
+      const u = (s - this.cum[i]) / seg;
+      return [p[i][0] + (p[i + 1][0] - p[i][0]) * u, p[i][1] + (p[i + 1][1] - p[i][1]) * u];
+    }
+    dirAt(s, w = 10) {
+      if (this.pts.length === 1) return null;
+      const a = this.at(Math.max(0, s - w));
+      const b = this.at(Math.min(this.L, s + w));
+      if (dist(a, b) < 0.01) return null;
+      return toDeg(Math.atan2(b[1] - a[1], b[0] - a[0]));
+    }
+  }
+
+  T.compile = function compile(ceremony, lodge) {
+    const speed = ceremony.speed || DEFAULT_SPEED;
+    const places = Object.assign({}, lodge.places || {}, ceremony.places || {});
+    const actors = {};
+    const order = [];
+    const globals = [];
+
+    ceremony.officers.forEach((o) => {
+      const face = typeof o.face === 'number' ? o.face : DIRS[o.face] ?? 0;
+      actors[o.id] = Object.assign({}, o, {
+        face0: face, hold0: o.hold || null, events: [],
+        pos: o.home.slice(), face,
+      });
+      order.push(o.id);
+    });
+
+    const who = (w) => [].concat(w || []);
+    const actor = (id) => {
+      if (!actors[id]) throw new Error('Unknown officer: ' + id);
+      return actors[id];
+    };
+    // A point: [x, y], a named place ('S', 'C', 'NW'…), or failing that an officer's current position.
+    function pt(p) {
+      if (Array.isArray(p)) return p;
+      if (places[p]) return places[p];
+      if (actors[p]) return actors[p].pos.slice();
+      throw new Error('Unknown place: ' + p);
+    }
+    // Something to look at: an officer first (so face: 'JD' means the Junior Deacon), then a place.
+    function lookAt(f) {
+      if (typeof f === 'string' && actors[f]) return actors[f].pos.slice();
+      return pt(f);
+    }
+    function headingFrom(pos, f) {
+      if (f == null) return null;
+      if (typeof f === 'number') return f;
+      if (DIRS[f] != null) return DIRS[f];
+      const target = lookAt(f);
+      return toDeg(Math.atan2(target[1] - pos[1], target[0] - pos[0]));
+    }
+
+    let beat = null; // current beat being compiled (collects participants)
+
+    // ---------- Movement rules ----------
+    // Lanes run round the carpet. Lane n is the line n squares in from the carpet's edge:
+    // 1 ('outer') is the middle of the outer two squares, 3 ('inner') is one set of two squares
+    // further in, and 2 is the centre line of a Deacon and Candidate walking side by side.
+    const pv = lodge.pavement;
+    const LANES = { outer: 1, inner: 3, pair: 2 };
+    function laneRect(lane) {
+      const n = typeof lane === 'number' ? lane : LANES[lane || 'outer'];
+      if (n == null) throw new Error('Unknown lane: ' + lane);
+      const d = n * pv.tile;
+      return { x1: pv.x + d, y1: pv.y + d, x2: pv.x + pv.w - d, y2: pv.y + pv.h - d };
+    }
+    const onCarpet = (p) => p[0] >= pv.x - 0.5 && p[0] <= pv.x + pv.w + 0.5 && p[1] >= pv.y - 0.5 && p[1] <= pv.y + pv.h + 0.5;
+    // Nearest point on a lane.
+    function project(p, r) {
+      const x = clamp(p[0], r.x1, r.x2), y = clamp(p[1], r.y1, r.y2);
+      if (x !== p[0] || y !== p[1]) return [x, y];
+      const d = [p[0] - r.x1, r.x2 - p[0], p[1] - r.y1, r.y2 - p[1]];
+      const m = Math.min(...d);
+      if (m === d[0]) return [r.x1, y];
+      if (m === d[1]) return [r.x2, y];
+      if (m === d[2]) return [x, r.y1];
+      return [x, r.y2];
+    }
+    // Distance round a lane, measured sunwise (E -> S -> W -> N) from its SE corner.
+    function perim(p, r) {
+      const W = r.x2 - r.x1, H = r.y2 - r.y1, e = 0.5;
+      if (Math.abs(p[1] - r.y1) < e) return p[0] - r.x1;            // South side, walking West
+      if (Math.abs(p[0] - r.x2) < e) return W + (p[1] - r.y1);      // West side, walking North
+      if (Math.abs(p[1] - r.y2) < e) return W + H + (r.x2 - p[0]);  // North side, walking East
+      return 2 * W + H + (r.y2 - p[1]);                             // East side, walking South
+    }
+    // Squaring: along the lane from a to b, turning square at each corner passed.
+    function squareRoute(a, b, r, dir) {
+      const W = r.x2 - r.x1, H = r.y2 - r.y1, L = 2 * (W + H);
+      const cs = [0, W, W + H, 2 * W + H];
+      const cp = [[r.x1, r.y1], [r.x2, r.y1], [r.x2, r.y2], [r.x1, r.y2]];
+      let sa = perim(a, r), sb = perim(b, r);
+      if (dir === 'shortest') {
+        const fwd = ((sb - sa) % L + L) % L;
+        dir = fwd <= L / 2 ? 'sunwise' : 'against';
+      }
+      const out = [];
+      if (dir === 'against') {
+        if (sb > sa) sb -= L;
+        for (let k = 3; k >= -4; k--) {
+          const s = cs[(k + 8) % 4] + (k < 0 ? -L : 0);
+          if (s < sa - 0.5 && s > sb + 0.5) out.push(cp[(k + 8) % 4]);
+        }
+      } else {
+        if (sb < sa) sb += L;
+        for (let k = 0; k < 8; k++) {
+          const s = cs[k % 4] + (k >= 4 ? L : 0);
+          if (s > sa + 0.5 && s < sb - 0.5) out.push(cp[k % 4]);
+        }
+      }
+      return out;
+    }
+    // Plan a route from `start` through `targets` (resolved points).
+    //   direct: step onto the lane if starting off the carpet, then straight to the target
+    //           (stepping off the lane at the end if the target is off the carpet).
+    //   square: onto the lane, round it (sunwise unless dir says otherwise), then off it if
+    //           the target is off the carpet; a target on the carpet is squared to its lane point.
+    //   free (default): straight through each point exactly as given.
+    function plan(start, targets, path, lane, dir) {
+      const pts = [start];
+      if (!path || path === 'free') return pts.concat(targets);
+      if (path !== 'direct' && path !== 'square') throw new Error('Unknown path: ' + path);
+      const r = laneRect(lane);
+      let cur = start;
+      targets.forEach((q) => {
+        if (path === 'direct') {
+          if (!onCarpet(cur)) pts.push(project(cur, r));
+          if (!onCarpet(q)) pts.push(project(q, r));
+          pts.push(q);
+        } else {
+          const a = project(cur, r), b = project(q, r);
+          pts.push(a, ...squareRoute(a, b, r, dir || 'sunwise'), b);
+          if (!onCarpet(q)) pts.push(q);
+        }
+        cur = pts[pts.length - 1];
+      });
+      return pts;
+    }
+    const targetsOf = (a, ac) => [...(a.via || []), a.to].filter((x) => x != null)
+      .map((x) => (x === 'home' && ac ? ac.home.slice() : pt(x)));
+
+    function addFace(ac, t0, heading) {
+      if (heading == null) return t0;
+      ac.events.push({ type: 'face', t0, t1: t0 + 0.4, to: heading });
+      ac.face = heading;
+      return t0 + 0.4;
+    }
+
+    function run(a, t0) {
+      if (Array.isArray(a)) return Math.max(t0, ...a.map((x) => run(x, t0)));
+      if (a.seq) return a.seq.reduce((t, x) => run(x, t), t0);
+      if (a.delay) t0 += a.delay;
+
+      if (a.wait != null) return t0 + a.wait;
+
+      if (a.move) {
+        const ac = actor(a.move);
+        beat.actors.add(ac.id);
+        const P = new Path(plan(ac.pos.slice(), targetsOf(a, ac), a.path, a.lane, a.dir));
+        let t = t0;
+        if (P.L > 0.5) {
+          t = t0 + P.L / (a.speed || speed);
+          ac.events.push({
+            type: 'move', t0, t1: t,
+            at: (u) => { const s = u * P.L; const p = P.at(s); return { x: p[0], y: p[1], h: P.dirAt(s) }; },
+            samples: P.pts,
+          });
+          ac.pos = P.pts[P.pts.length - 1].slice();
+          ac.face = P.dirAt(P.L) ?? ac.face;
+        }
+        return addFace(ac, t, headingFrom(ac.pos, a.face));
+      }
+
+      if (a.face != null && a.who) {
+        return Math.max(t0, ...who(a.who).map((id) => {
+          const ac = actor(id);
+          beat.actors.add(id);
+          return addFace(ac, t0, headingFrom(ac.pos, a.face));
+        }));
+      }
+
+      if (a.pose) {
+        who(a.who).forEach((id) => {
+          beat.actors.add(id);
+          actor(id).events.push({ type: 'pose', t0, pose: a.pose, target: a.target ? pt(a.target) : null });
+        });
+        return t0 + (a.dur || 0.6);
+      }
+
+      if (a.hold !== undefined) {
+        who(a.who).forEach((id) => {
+          beat.actors.add(id);
+          actor(id).events.push({ type: 'hold', t0, item: a.hold });
+        });
+        return t0 + 0.3;
+      }
+
+      if (a.say) {
+        const dur = a.dur || 2.2;
+        beat.actors.add(a.from);
+        globals.push({ type: 'say', t0, t1: t0 + dur, from: a.from, to: a.to || null, text: a.say });
+        return t0 + dur;
+      }
+
+      if (a.knock) {
+        const dur = a.knock * 0.5 + 0.5;
+        if (a.by) beat.actors.add(a.by);
+        globals.push({ type: 'knock', t0, t1: t0 + dur, at: pt(a.at), n: a.knock });
+        return t0 + dur;
+      }
+
+      if (a.tap) {
+        const dur = a.tap * 0.5 + 0.6;
+        const ac = actor(a.by);
+        beat.actors.add(a.by);
+        ac.events.push({ type: 'pose', t0, t1: t0 + dur, pose: 'reach', targetId: a.target });
+        globals.push({ type: 'knock', t0: t0 + 0.3, t1: t0 + dur, targetId: a.target, n: a.tap, soft: true });
+        return t0 + dur;
+      }
+
+      if (a.door) {
+        if (a.by) beat.actors.add(a.by);
+        globals.push({ type: 'door', t0, t1: t0 + 0.8, open: a.door === 'open' });
+        return t0 + 0.8;
+      }
+
+      if (a.focus) {
+        const dur = a.dur || 2;
+        who(a.focus).forEach((id) => beat.actors.add(id));
+        globals.push({ type: 'focus', t0, t1: t0 + dur, ids: who(a.focus) });
+        return t0 + dur;
+      }
+
+      if (a.procession) return procession(a, t0);
+
+      throw new Error('Unknown action: ' + JSON.stringify(a));
+    }
+
+    // A line of units (single avatars or [guide, candidate] pairs) snaking along the leader's route.
+    // Each unit walks through the positions of the units ahead of it, then the route, travelling
+    // the same distance as the leader, so spacing is preserved and the line wheels naturally.
+    function procession(a, t0) {
+      const units = a.procession.map((u) => [].concat(u));
+      const half = (a.width || lodge.pairWidth || 2 * pv.tile) / 2;
+      const centres = units.map((u) => avg(u.map((id) => actor(id).pos)));
+      const route = a.route ? a.route.map(pt)
+        : plan(centres[0], targetsOf(a), a.path, a.lane ?? (units.some((u) => u.length === 2) ? 'pair' : 'outer'), a.dir).slice(1);
+      const L0 = new Path([centres[0], ...route]).L;
+      const v = a.speed || speed;
+
+      // Where each member of each unit is when its unit has walked distance s.
+      const members = units.map((u, i) => {
+        const chain = [];
+        for (let j = i; j >= 0; j--) chain.push(centres[j]);
+        const P = new Path(chain.concat(route));
+        return u.map((id, k) => {
+          const ac = actor(id);
+          beat.actors.add(id);
+          const start = ac.pos.slice();
+          const sign = u.length === 2 ? (k === 0 ? 1 : -1) : 0;
+          const lastH = ac.face;
+          const at = (s) => {
+            const c = P.at(s);
+            const h = P.dirAt(s, 14) ?? lastH;
+            const r = toRad(h);
+            let x = c[0] - Math.sin(r) * half * sign;
+            let y = c[1] + Math.cos(r) * half * sign;
+            const w = smooth(Math.min(1, s / 30));
+            x = start[0] + (x - start[0]) * w;
+            y = start[1] + (y - start[1]) * w;
+            return { x, y, h };
+          };
+          return { ac, at };
+        });
+      });
+
+      // Concertina: the leading unit walks steadily; each following unit keeps up but never
+      // closes to within an officer's width of the unit ahead (e.g. while the inner Deacon
+      // ahead wheels round a corner), so it pauses briefly and then carries on.
+      const minD = 2 * (lodge.tokenRadius || 12) + 2;
+      const DT = 1 / 30;
+      const gapTo = (i, s, sAhead) => {
+        let m = Infinity;
+        members[i].forEach((p) => {
+          const a1 = p.at(s);
+          members[i - 1].forEach((q) => { const b1 = q.at(sAhead); m = Math.min(m, Math.hypot(a1.x - b1.x, a1.y - b1.y)); });
+        });
+        return m;
+      };
+      const cur = units.map(() => 0);
+      const prog = units.map(() => [0]);
+      const stalled = units.map(() => 0);
+      for (let n = 0; n < 100000 && cur.some((x) => x < L0 - 1e-6); n++) {
+        units.forEach((u, i) => {
+          let s1 = Math.min(L0, cur[i] + v * DT);
+          // Never wait on a unit that has already arrived, nor for more than a second and a half:
+          // where the script places units close together, it means it.
+          if (i > 0 && s1 > cur[i] && cur[i - 1] < L0 - 1e-6 && stalled[i] < 1.5) {
+            const before = gapTo(i, cur[i], cur[i - 1]);
+            const ok = (sx) => { const g = gapTo(i, sx, cur[i - 1]); return g >= minD || g >= before - 1e-6; };
+            if (!ok(s1)) {
+              let lo = cur[i], hi = s1;
+              for (let it = 0; it < 8; it++) { const mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid; }
+              s1 = lo;
+            }
+          }
+          stalled[i] = s1 - cur[i] < v * DT * 0.25 && s1 < L0 ? stalled[i] + DT : 0;
+          cur[i] = s1;
+          prog[i].push(s1);
+        });
+      }
+      const N = prog[0].length - 1;
+      const t1 = t0 + Math.max(N * DT, 0.01);
+
+      members.forEach((ms, i) => {
+        const sAt = (u) => {
+          const f = clamp(u, 0, 1) * N, k = Math.floor(f);
+          if (k >= N) return prog[i][N];
+          return prog[i][k] + (prog[i][k + 1] - prog[i][k]) * (f - k);
+        };
+        ms.forEach(({ ac, at }) => {
+          const samples = [];
+          for (let q = 0; q <= 80; q++) { const p = at((q / 80) * L0); samples.push([p.x, p.y]); }
+          const end = at(L0);
+          ac.events.push({ type: 'move', t0, t1, at: (u) => at(sAt(u)), samples });
+          ac.pos = [end.x, end.y];
+          ac.face = end.h;
+        });
+      });
+      return t1;
+    }
+
+    // Walk the script.
+    let t = 0;
+    const steps = [];
+    const beats = [];
+    ceremony.steps.forEach((s, si) => {
+      const step = { index: si, title: s.title, t0: t, beats: [] };
+      s.beats.forEach((b) => {
+        beat = { index: beats.length, step: si, text: b.text, cue: b.cue || null, t0: t, actors: new Set() };
+        const end = run(b.do || [], t);
+        beat.t1 = Math.max(end, t + MIN_BEAT) + BEAT_GAP;
+        t = beat.t1;
+        step.beats.push(beat);
+        beats.push(beat);
+      });
+      step.t1 = t;
+      steps.push(step);
+    });
+
+    order.forEach((id) => actors[id].events.sort((a, b) => a.t0 - b.t0));
+    globals.sort((a, b) => a.t0 - b.t0);
+
+    function actorAt(ac, time) {
+      const st = { x: ac.home[0], y: ac.home[1], face: ac.face0, pose: 'stand', hold: ac.hold0, moving: false, target: null };
+      for (const ev of ac.events) {
+        if (ev.t0 > time) break;
+        if (ev.type === 'move') {
+          const u = clamp((time - ev.t0) / (ev.t1 - ev.t0 || 1), 0, 1);
+          const p = ev.at(u);
+          st.x = p.x; st.y = p.y;
+          if (p.h != null) st.face = p.h;
+          st.moving = u < 1;
+        } else if (ev.type === 'face') {
+          const u = clamp((time - ev.t0) / (ev.t1 - ev.t0), 0, 1);
+          st.face = lerpAngle(st.face, ev.to, smooth(u));
+        } else if (ev.type === 'pose') {
+          if (ev.t1 && time > ev.t1) { st.pose = 'stand'; st.target = null; st.targetId = null; }
+          else { st.pose = ev.pose; st.target = ev.target; st.targetId = ev.targetId || null; st.poseSince = time - ev.t0; }
+          if (ev.pose === 'stand') st.target = null;
+        } else if (ev.type === 'hold') {
+          st.hold = ev.item;
+        }
+      }
+      return st;
+    }
+
+    function stateAt(time) {
+      const out = { t: time, actors: {}, door: 0, fx: [] };
+      order.forEach((id) => (out.actors[id] = actorAt(actors[id], time)));
+      for (const g of globals) {
+        if (g.t0 > time) break;
+        if (g.type === 'door') {
+          const u = smooth(clamp((time - g.t0) / (g.t1 - g.t0), 0, 1));
+          out.door = g.open ? u : 1 - u;
+        } else if (time <= g.t1) {
+          out.fx.push(Object.assign({ age: time - g.t0 }, g));
+        }
+      }
+      return out;
+    }
+
+    function beatAt(time) {
+      let b = beats[0];
+      for (const x of beats) { if (x.t0 <= time + 1e-6) b = x; else break; }
+      return b;
+    }
+
+    return { title: ceremony.title, subtitle: ceremony.subtitle, places: ceremony.places || {}, actors, order, steps, beats, duration: t, stateAt, beatAt };
+  };
+})();

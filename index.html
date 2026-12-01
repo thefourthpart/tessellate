@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tessellate · Floorwork trainer</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <g transform="rotate(45 16 16)">
+          <rect x="6" y="6" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <rect x="9" y="9" width="7" height="7" fill="currentColor"/>
+          <rect x="16" y="16" width="7" height="7" fill="currentColor"/>
+        </g>
+      </svg>
+      <div>
+        <div class="brand-name">Tessellate</div>
+        <div class="brand-sub">Floorwork trainer</div>
+      </div>
+    </div>
+    <div class="ceremony-picker">
+      <label for="ceremony" class="sr-only">Ceremony</label>
+      <select id="ceremony"></select>
+      <div class="seg" id="candidates" role="radiogroup" aria-label="Candidates">
+        <button type="button" role="radio" data-value="single">Single</button>
+        <button type="button" role="radio" data-value="multiple">Multiple</button>
+      </div>
+    </div>
+    <div class="topbar-note">Prototype · illustrative floorwork</div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-card" aria-label="Lodge floor">
+      <div class="caption">
+        <div class="caption-step" id="captionStep"></div>
+        <div class="caption-beat" id="captionBeat"></div>
+      </div>
+      <div class="stage-wrap">
+        <svg id="stage" role="img" aria-label="Plan of the lodge room showing officers"></svg>
+        <div class="stage-empty" id="stageEmpty" hidden>
+          <div class="stage-empty-title" id="stageEmptyTitle"></div>
+          <div class="stage-empty-text">The floorwork for this hasn't been scripted yet.</div>
+        </div>
+      </div>
+
+      <div class="transport">
+        <div class="transport-buttons">
+          <button class="icon-btn" id="btnStart" title="Back to start (Home)" aria-label="Back to start">
+            <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+          </button>
+          <button class="icon-btn" id="btnPrev" title="Previous beat (←)" aria-label="Previous beat">
+            <svg viewBox="0 0 24 24"><path d="M11 5v14L2 12zM22 5v14l-9-7z"/></svg>
+          </button>
+          <button class="icon-btn play" id="btnPlay" title="Play / pause (Space)" aria-label="Play">
+            <svg viewBox="0 0 24 24" class="i-play"><path d="M7 4v16l13-8z"/></svg>
+            <svg viewBox="0 0 24 24" class="i-pause"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+          </button>
+          <button class="icon-btn" id="btnNext" title="Next beat (→)" aria-label="Next beat">
+            <svg viewBox="0 0 24 24"><path d="M13 5v14l9-7zM2 5v14l9-7z"/></svg>
+          </button>
+        </div>
+        <div class="scrubber">
+          <div class="ticks" id="ticks"></div>
+          <input type="range" id="scrub" min="0" max="100" step="0.01" value="0" aria-label="Timeline">
+        </div>
+        <div class="time" id="time">0:00</div>
+      </div>
+
+      <div class="options">
+        <label class="opt">Speed
+          <select id="speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+        <label class="opt">Follow
+          <select id="follow"><option value="">Everyone</option></select>
+        </label>
+        <label class="opt check"><input type="checkbox" id="optPause"> Pause after each beat</label>
+        <label class="opt check"><input type="checkbox" id="optRoutes" checked> Show routes</label>
+        <label class="opt check"><input type="checkbox" id="optSeats" checked> Seat labels</label>
+        <label class="opt check"><input type="checkbox" id="optPlaces"> Locations</label>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="Running order">
+      <div class="panel-head">
+        <h1 id="ceremonyTitle"></h1>
+        <p id="ceremonySub"></p>
+      </div>
+      <div class="you" id="youBox" hidden>
+        <div class="you-label">Next for <span id="youRole"></span></div>
+        <div class="you-text" id="youText"></div>
+      </div>
+      <ol class="steps" id="steps"></ol>
+      <div class="legend">
+        <div class="legend-title">Key</div>
+        <div class="legend-grid" id="legend"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="js/engine.js"></script>
+  <script src="data/lodge.js"></script>
+  <script src="data/initiation-multiple.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
