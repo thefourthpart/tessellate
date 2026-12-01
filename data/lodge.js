@@ -26,12 +26,16 @@ Tessellate.lodge = {
     { label: "WM's pedestal", x: 62, y: 218, w: 14, h: 44, kind: 'pedestal' },
     { label: "SW's pedestal", x: 648, y: 218, w: 14, h: 44, kind: 'pedestal' },
     { label: "JW's pedestal", x: 340, y: 60, w: 44, h: 14, kind: 'pedestal' },
-    // Kneeling stools: two before the WM (multiple candidates), one before the SW. The JW's pedestal
+    // Kneeling stools: two before the WM (multiple candidates), one before the SW. Those with an id
+    // can be moved by a ceremony (e.g. the SW's stool is brought onto the floor for the prayer). The JW's pedestal
     // and the Secretary & Treasurer's table sit as far from the carpet as the WM's and SW's, leaving
     // the same gap where a kneeling stool could go.
-    { label: 'Kneeling stool', x: 80, y: 180, w: 14, h: 58, kind: 'stool' },
-    { label: 'Kneeling stool', x: 80, y: 242, w: 14, h: 58, kind: 'stool' },
-    { label: 'Kneeling stool', x: 630, y: 211, w: 14, h: 58, kind: 'stool' },
+    // `only` limits a piece to single- or multiple-candidate ceremonies: one stool before the WM
+    // for a single Candidate, two for several.
+    { id: 'stoolE', label: 'Kneeling stool', x: 80, y: 211, w: 14, h: 58, kind: 'stool', only: 'single' },
+    { id: 'stoolE1', label: 'Kneeling stool', x: 80, y: 180, w: 14, h: 58, kind: 'stool', only: 'multiple' },
+    { id: 'stoolE2', label: 'Kneeling stool', x: 80, y: 242, w: 14, h: 58, kind: 'stool', only: 'multiple' },
+    { id: 'stoolW', label: 'Kneeling stool', x: 630, y: 211, w: 14, h: 58, kind: 'stool' },
     { label: 'Secretary & Treasurer', x: 308, y: 406, w: 108, h: 14, kind: 'table' },
   ],
   compass: [

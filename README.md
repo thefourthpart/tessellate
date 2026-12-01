@@ -27,7 +27,10 @@ css/app.css                styling (navy / gold, in the UGLE manner)
 js/engine.js               compiles a ceremony script into timed tracks; state at time t
 js/app.js                  SVG renderer, timeline, follow mode, running order
 data/lodge.js              room plan: walls, door, pedestals, pavement, named places
-data/initiation-multiple.js  ceremony script
+data/ritual.js             shared building blocks: officers, stations, report, admission, prayer, retire/return
+data/first-degree.js       Initiation, single and multiple candidates
+data/second-degree.js      Passing, single and multiple candidates
+data/third-degree.js       Raising, single and multiple candidates
 tools/serve.py             no-cache local dev server
 ```
 
@@ -100,3 +103,57 @@ Lanes run round the carpet, counted in squares from its edge to the walking line
 
 Processions concertina: a unit that would close within an officer's width of the one ahead
 (for instance while the inner Deacon ahead wheels round a corner) pauses briefly and then catches up.
+
+### The Craft ceremonies
+
+The three degrees follow the rubric (stage directions) of Emulation working, each for a
+single Candidate and for two or more (the First Degree multiple keeps the MetGL deck's choreography
+for its first five stages and has four Candidates; the Second and Third have two). The Opening in
+the higher degree is shown as a single "not shown" beat. **All of it is illustrative and needs
+checking by a DC or Preceptor**; cues describe movement only.
+
+Recurring pieces live in `data/ritual.js` so the degree files read like the stage directions:
+`R.report` (the alarm and colloquy at the door), `R.admit`, `R.prayer`, `R.retire`, `R.returnIn`,
+`R.line` (pairs squaring the lodge) and shorthand such as `mv`, `sq`, `dr`, `say`, `seq`, `beat`.
+Stations named in the ritual are places, e.g. `SWsC` (S of the SW's pedestal), `SWnC` (N of it),
+`JWc` (E side of the JW's pedestal), `WMc` (before the WM's pedestal), `NEc`, `SEc`.
+
+### More actions
+
+| Action | Example | Effect |
+|---|---|---|
+| furniture | `{ furniture: 'stoolW', to: 'prayerStool', by: 'SD' }` | Moves a piece (its centre) to a point. |
+| furniture | `{ furniture: 'sheet', show: true }` | Lays a piece out (or takes it up with `show: false`). A ceremony can bring its own pieces in a `furniture: [...]` list, with `hidden: true` to start them out of sight. |
+| lights | `{ lights: 'dim' }` / `{ lights: 'on' }` | Lowers or restores the lights. |
+| pose | `{ pose: 'lie', who: 'C1' }` | Lying down (as well as `kneel`, `raise`, `stand`). |
+| move | `{ move: 'C1', to: 'foot', backwards: true }` | Steps back along the path, still facing the way he came. |
+| hold | `{ hold: 'plumb', who: 'JW' }` | Items: `wand`, `gavel`, `poniard`, `sword`, `square`, `compasses`, `plumb`, `level`. |
+
+**Items carried.** Officers hold an item only while the ritual says so (`hold`). The Deacons have
+`carries: 'wand'`: the wand appears whenever they are away from their seats, which is when they are
+escorting a Candidate. For a beat where a Deacon is up for another reason (placing the kneeling stool,
+laying the sheet), mark it with `R.noWand(beat(...), 'SD')`. `{ hold: false }` means empty-handed (the
+JD giving his wand to the WM). Deacons square the lodge only when escorting a Candidate; otherwise
+their moves are direct.
+
+**Escorting.** A Candidate never moves on his own except to come in through the door, to rise and
+stand beside his Deacon, or to leave the Lodge. Every other move is an escort:
+
+```js
+R.esc('JD', 'C1', 'SWnC', 'SWnL', 'E', { via: [[566, 226]], wheel: 'anticlockwise' })
+// { escort: ['JD', 'C1'], to: <Candidate's place>, guideTo: <Deacon's place>, face, via, path, lane, wheel }
+```
+
+The pair first wheels so the Deacon is on the Candidate's right for the way they are setting off,
+walks side by side (squaring if `path: 'square'`), then wheels into their two places and faces as
+given. `TessellateApp.audit()` lists any Candidate move with nobody walking alongside him.
+
+Processions take units of one, two or three abreast: `[['SD', 'C1'], 'JD']` is the SD conducting
+the Candidate with the JD following close behind.
+
+### Checking a script
+
+In the browser console, `TessellateApp.check()` compiles every ceremony and lists, beat by beat, any
+two officers whose centres come within 33 units of each other (tokens are 40 across), plus any errors
+in the scripts. An empty list means nobody walks through anybody.
+

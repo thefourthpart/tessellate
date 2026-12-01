@@ -111,6 +111,11 @@ body {
 .tracing { fill: #fbf8ef; stroke: var(--gold); stroke-width: 1.2; }
 .pedestal, .table { fill: #8a6a4b; }
 .stool { fill: #a2465a; stroke: #6b2a38; stroke-width: 1; }
+.board { fill: #efe3c4; stroke: #8a6a4b; stroke-width: 1.2; }
+.sheet { fill: #2c2933; fill-opacity: .88; stroke: #b8954a; stroke-width: 1.2; stroke-dasharray: 4 2; }
+.dark { fill: #07122a; pointer-events: none; }
+.actor.lying .token { stroke-dasharray: 3 2.5; }
+.actor.lying .kneel-ring { opacity: 1; }
 .vsl { fill: #fff; stroke: #d8cfb8; stroke-width: .6; }
 .door { stroke: var(--navy-800); stroke-width: 4; stroke-linecap: round; }
 .door-gap { stroke: var(--paper); stroke-width: 4; }

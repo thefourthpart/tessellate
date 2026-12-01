@@ -51,6 +51,47 @@
     }
   }
 
+  // Round each corner of a polyline with a circular arc of radius r (smaller where the legs are
+  // short). Used for processions: with r equal to how far the inner walker is offset from the centre
+  // line, he pivots on the spot at a corner while the outer one wheels round him, instead of the
+  // inner walker's offset path folding back on itself in a little loop.
+  function fillet(points, r) {
+    if (points.length < 3 || r <= 0) return points;
+    // A leg much shorter than the radius (e.g. a short step onto a lane) is cut across instead,
+    // since rounding it would need a tighter turn than the walkers' spacing allows.
+    let pts = points.slice();
+    for (let i = 1; i < pts.length - 1; ) {
+      if (dist(pts[i - 1], pts[i]) < r * 0.9) pts.splice(i, 1); else i++;
+    }
+    points = pts;
+    if (points.length < 3) return points;
+    const out = [points[0]];
+    for (let i = 1; i < points.length - 1; i++) {
+      const A = out[out.length - 1], B = points[i], C = points[i + 1];
+      const ab = dist(A, B), bc = dist(B, C);
+      if (ab < 0.01 || bc < 0.01) { out.push(B); continue; }
+      const u = [(B[0] - A[0]) / ab, (B[1] - A[1]) / ab], v = [(C[0] - B[0]) / bc, (C[1] - B[1]) / bc];
+      const cross = u[0] * v[1] - u[1] * v[0], dot = clamp(u[0] * v[0] + u[1] * v[1], -1, 1);
+      const theta = Math.acos(dot);
+      if (Math.abs(cross) < 1e-3 || theta < 0.05) { out.push(B); continue; }
+      const tanHalf = Math.tan(theta / 2);
+      const t = Math.min(r * tanHalf, ab / 2, bc / 2);
+      const rr = t / tanHalf;
+      const P1 = [B[0] - u[0] * t, B[1] - u[1] * t];
+      const sgn = Math.sign(cross);
+      const n = [-u[1] * sgn, u[0] * sgn];
+      const O = [P1[0] + n[0] * rr, P1[1] + n[1] * rr];
+      const a0 = Math.atan2(P1[1] - O[1], P1[0] - O[0]);
+      const steps = Math.max(2, Math.ceil(theta / (Math.PI / 16)));
+      for (let k = 0; k <= steps; k++) {
+        const a = a0 + sgn * theta * (k / steps);
+        out.push([O[0] + Math.cos(a) * rr, O[1] + Math.sin(a) * rr]);
+      }
+    }
+    out.push(points[points.length - 1]);
+    return out;
+  }
+
   T.compile = function compile(ceremony, lodge) {
     const speed = ceremony.speed || DEFAULT_SPEED;
     const places = Object.assign({}, lodge.places || {}, ceremony.places || {});
@@ -61,10 +102,26 @@
     ceremony.officers.forEach((o) => {
       const face = typeof o.face === 'number' ? o.face : DIRS[o.face] ?? 0;
       actors[o.id] = Object.assign({}, o, {
-        face0: face, hold0: o.hold || null, events: [],
+        face0: face, hold0: o.hold || null, carries: o.carries || null, events: [], noCarry: [],
         pos: o.home.slice(), face,
       });
       order.push(o.id);
+    });
+
+    // Furniture: the lodge's plus any the ceremony brings (e.g. a sheet). Pieces with an id can
+    // be moved, shown or hidden by the script.
+    const kind = ceremony.candidates === 'multiple' ? 'multiple' : 'single';
+    const furniture = (lodge.furniture || []).concat(ceremony.furniture || [])
+      .filter((f) => !f.only || f.only === kind)
+      .map((f) => Object.assign({}, f));
+    const furn = {};
+    furniture.forEach((f) => {
+      if (!f.id) return;
+      f.c0 = [f.x + f.w / 2, f.y + f.h / 2];
+      f.cur = f.c0.slice();
+      f.vis = !f.hidden;
+      f.events = [];
+      furn[f.id] = f;
     });
 
     const who = (w) => [].concat(w || []);
@@ -190,8 +247,8 @@
 
     function run(a, t0) {
       if (Array.isArray(a)) return Math.max(t0, ...a.map((x) => run(x, t0)));
-      if (a.seq) return a.seq.reduce((t, x) => run(x, t), t0);
       if (a.delay) t0 += a.delay;
+      if (a.seq) return a.seq.reduce((t, x) => run(x, t), t0);
 
       if (a.wait != null) return t0 + a.wait;
 
@@ -202,13 +259,15 @@
         let t = t0;
         if (P.L > 0.5) {
           t = t0 + P.L / (a.speed || speed);
+          // backwards: true steps back along the path, still facing the way he came.
+          const turn = (h) => (h == null ? h : a.backwards ? h + 180 : h);
           ac.events.push({
             type: 'move', t0, t1: t,
-            at: (u) => { const s = u * P.L; const p = P.at(s); return { x: p[0], y: p[1], h: P.dirAt(s) }; },
+            at: (u) => { const s = u * P.L; const p = P.at(s); return { x: p[0], y: p[1], h: turn(P.dirAt(s)) }; },
             samples: P.pts,
           });
           ac.pos = P.pts[P.pts.length - 1].slice();
-          ac.face = P.dirAt(P.L) ?? ac.face;
+          ac.face = turn(P.dirAt(P.L)) ?? ac.face;
         }
         return addFace(ac, t, headingFrom(ac.pos, a.face));
       }
@@ -266,11 +325,63 @@
         return t0 + 0.8;
       }
 
+      // { furniture: 'stoolW', to: 'prayerStool', by: 'SD' }  moves a piece (its centre) to a point;
+      // { furniture: 'sheet', show: true }  lays it out (or takes it up with show: false).
+      if (a.furniture) {
+        const f = furn[a.furniture];
+        if (!f) throw new Error('Unknown furniture: ' + a.furniture);
+        if (a.by) who(a.by).forEach((id) => beat.actors.add(id));
+        const dur = a.dur || (a.to ? 1.2 : 0.8);
+        const ev = { t0, t1: t0 + dur, from: f.cur.slice() };
+        if (a.to) { ev.to = pt(a.to).slice(); f.cur = ev.to.slice(); }
+        if (a.show != null) { ev.show = !!a.show; f.vis = ev.show; }
+        f.events.push(ev);
+        return t0 + dur;
+      }
+
+      // { lights: 'dim' } or { lights: 'on' }
+      if (a.lights) {
+        globals.push({ type: 'lights', t0, t1: t0 + 1.2, on: a.lights === 'on' });
+        return t0 + 1.2;
+      }
+
       if (a.focus) {
         const dur = a.dur || 2;
         who(a.focus).forEach((id) => beat.actors.add(id));
         globals.push({ type: 'focus', t0, t1: t0 + dur, ids: who(a.focus) });
         return t0 + dur;
+      }
+
+      // { escort: ['JD', 'C1'], to: 'SWnC', guideTo: 'SWnL', face: 'E', via, path, lane, wheel }
+      // The Deacon and Candidate walk side by side (the Deacon on the Candidate's right) to the point
+      // between their two places, then wheel together into them and face as given. `wheel` can be
+      // 'clockwise' or 'anticlockwise'; otherwise they turn the shorter way.
+      if (a.escort) {
+        const [g, c] = a.escort;
+        const cT = pt(a.to), gT = pt(a.guideTo);
+        const ctr = [(cT[0] + gT[0]) / 2, (cT[1] + gT[1]) / 2];
+        const gp = actor(g).pos, cp = actor(c).pos;
+        let t = t0;
+        const start = [(gp[0] + cp[0]) / 2, (gp[1] + cp[1]) / 2];
+        if (dist(start, ctr) > 1) {
+          // Plan the centre line (squaring or direct if asked), always finishing exactly at the centre.
+          const route = plan(start, [...(a.via || []).map(pt), ctr], a.path, a.lane || 'pair', a.dir).slice(1);
+          if (dist(route[route.length - 1], ctr) > 0.5) route.push(ctr);
+          const width = Math.max(dist(cT, gT), 40);
+          // First wheel so that the Deacon is on the Candidate's right for the way they are setting off.
+          const first = route.find((p) => dist(p, start) > 5) || ctr;
+          const h0 = Math.atan2(first[1] - start[1], first[0] - start[0]);
+          const n = [-Math.sin(h0), Math.cos(h0)];
+          const half0 = Math.max(dist(gp, cp) / 2, 10);
+          const gNow = [gp[0] - start[0], gp[1] - start[1]];
+          const off = Math.acos(clamp((gNow[0] * n[0] + gNow[1] * n[1]) / (Math.hypot(...gNow) || 1), -1, 1));
+          if (off > 0.5) {
+            t = wheelInto([[g, [start[0] + n[0] * half0, start[1] + n[1] * half0]], [c, [start[0] - n[0] * half0, start[1] - n[1] * half0]]], start, t);
+          }
+          t = procession({ procession: [[g, c]], route, width, speed: a.speed }, t);
+        }
+        t = wheelInto([[g, gT], [c, cT]], ctr, t, a.wheel);
+        return Math.max(t, ...[g, c].map((id) => addFace(actor(id), t, headingFrom(actor(id).pos, a.face))));
       }
 
       if (a.procession) return procession(a, t0);
@@ -281,29 +392,74 @@
     // A line of units (single avatars or [guide, candidate] pairs) snaking along the leader's route.
     // Each unit walks through the positions of the units ahead of it, then the route, travelling
     // the same distance as the leader, so spacing is preserved and the line wheels naturally.
+    // Turn a group about a centre point, each walker ending on his target (used to finish an escort).
+    function wheelInto(list, O, t0, sense) {
+      const plans = list.map(([id, Q]) => {
+        const ac = actor(id);
+        beat.actors.add(id);
+        const P = ac.pos.slice();
+        const a0 = Math.atan2(P[1] - O[1], P[0] - O[0]);
+        let d = Math.atan2(Q[1] - O[1], Q[0] - O[0]) - a0;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return { ac, P, Q, a0, d, r0: dist(P, O), r1: dist(Q, O) };
+      });
+      // Both walkers turn the same way; ignore rounding-level angles so nobody spins a full circle.
+      const lead = plans.reduce((m, p) => (Math.abs(p.d) > Math.abs(m.d) ? p : m), plans[0]);
+      const sgn = sense === 'clockwise' ? 1 : sense === 'anticlockwise' ? -1 : Math.sign(lead.d) || 1;
+      plans.forEach((p) => {
+        if (Math.abs(p.d) < 0.05) p.d = 0;
+        else if (sgn > 0 && p.d < 0) p.d += 2 * Math.PI;
+        else if (sgn < 0 && p.d > 0) p.d -= 2 * Math.PI;
+      });
+      const len = Math.max(...plans.map((p) => Math.abs(p.d) * Math.max(p.r0, p.r1) + Math.abs(p.r1 - p.r0)));
+      if (len < 1) {
+        plans.forEach((p) => (p.ac.pos = p.Q.slice()));
+        return t0;
+      }
+      const t1 = t0 + Math.max(0.5, len / (speed * 0.6));
+      plans.forEach((p) => {
+        const at = (u) => {
+          const w = smooth(u), ang = p.a0 + p.d * w, r = p.r0 + (p.r1 - p.r0) * w;
+          return { x: O[0] + Math.cos(ang) * r, y: O[1] + Math.sin(ang) * r, h: toDeg(ang) + (p.d >= 0 ? 90 : -90) };
+        };
+        const samples = [];
+        for (let k = 0; k <= 24; k++) { const q = at(k / 24); samples.push([q.x, q.y]); }
+        p.ac.events.push({ type: 'move', t0, t1, at, samples });
+        p.ac.pos = p.Q.slice();
+        p.ac.face = at(1).h;
+      });
+      return t1;
+    }
+
     function procession(a, t0) {
       const units = a.procession.map((u) => [].concat(u));
       const half = (a.width || lodge.pairWidth || 2 * pv.tile) / 2;
       const centres = units.map((u) => avg(u.map((id) => actor(id).pos)));
       const route = a.route ? a.route.map(pt)
         : plan(centres[0], targetsOf(a), a.path, a.lane ?? (units.some((u) => u.length === 2) ? 'pair' : 'outer'), a.dir).slice(1);
-      const L0 = new Path([centres[0], ...route]).L;
+      // Corner radius: the offset of the outermost walker from the centre line, so the inner one pivots.
+      const widest = Math.max(...units.map((u) => u.length));
+      const turnR = Math.max(12, (widest - 1) * half);
+      const L0 = new Path(fillet([centres[0], ...route], turnR)).L;
       const v = a.speed || speed;
 
       // Where each member of each unit is when its unit has walked distance s.
       const members = units.map((u, i) => {
         const chain = [];
         for (let j = i; j >= 0; j--) chain.push(centres[j]);
-        const P = new Path(chain.concat(route));
+        const P = new Path(fillet(chain.concat(route), turnR));
         return u.map((id, k) => {
           const ac = actor(id);
           beat.actors.add(id);
           const start = ac.pos.slice();
-          const sign = u.length === 2 ? (k === 0 ? 1 : -1) : 0;
+          // Side by side, the first on the right of the direction of travel: a [guide, candidate]
+          // pair, or a [guide, candidate, guide] three abreast.
+          const sign = ((u.length - 1) / 2 - k) * 2;
           const lastH = ac.face;
           const at = (s) => {
             const c = P.at(s);
-            const h = P.dirAt(s, 14) ?? lastH;
+            const h = P.dirAt(s, 2) ?? lastH;
             const r = toRad(h);
             let x = c[0] - Math.sin(r) * half * sign;
             let y = c[1] + Math.cos(r) * half * sign;
@@ -382,6 +538,7 @@
         beat = { index: beats.length, step: si, text: b.text, cue: b.cue || null, t0: t, actors: new Set() };
         const end = run(b.do || [], t);
         beat.t1 = Math.max(end, t + MIN_BEAT) + BEAT_GAP;
+        [].concat(b.noWand || []).forEach((id) => actor(id).noCarry.push([beat.t0, beat.t1]));
         t = beat.t1;
         step.beats.push(beat);
         beats.push(beat);
@@ -395,6 +552,9 @@
 
     function actorAt(ac, time) {
       const st = { x: ac.home[0], y: ac.home[1], face: ac.face0, pose: 'stand', hold: ac.hold0, moving: false, target: null };
+      // An officer with `carries` (e.g. a Deacon's wand) has it in hand whenever he is away from his
+      // seat and holding nothing else, except in beats that say he isn't carrying it (`noWand`).
+      // An explicit hold of false means empty-handed.
       for (const ev of ac.events) {
         if (ev.t0 > time) break;
         if (ev.type === 'move') {
@@ -414,17 +574,34 @@
           st.hold = ev.item;
         }
       }
+      if (ac.carries && st.hold == null && Math.hypot(st.x - ac.home[0], st.y - ac.home[1]) > 6
+        && !ac.noCarry.some(([a, b]) => time >= a && time < b)) st.hold = ac.carries;
       return st;
     }
 
+    function furnitureAt(f, time) {
+      let x = f.c0[0], y = f.c0[1], o = f.hidden ? 0 : 1;
+      for (const ev of f.events) {
+        if (ev.t0 > time) break;
+        const u = smooth(clamp((time - ev.t0) / (ev.t1 - ev.t0), 0, 1));
+        if (ev.to) { x = ev.from[0] + (ev.to[0] - ev.from[0]) * u; y = ev.from[1] + (ev.to[1] - ev.from[1]) * u; }
+        if (ev.show != null) o = ev.show ? Math.max(o, u) : Math.min(o, 1 - u);
+      }
+      return { x: x - f.w / 2, y: y - f.h / 2, opacity: o };
+    }
+
     function stateAt(time) {
-      const out = { t: time, actors: {}, door: 0, fx: [] };
+      const out = { t: time, actors: {}, door: 0, lights: 1, furniture: {}, fx: [] };
       order.forEach((id) => (out.actors[id] = actorAt(actors[id], time)));
+      Object.values(furn).forEach((f) => (out.furniture[f.id] = furnitureAt(f, time)));
       for (const g of globals) {
         if (g.t0 > time) break;
         if (g.type === 'door') {
           const u = smooth(clamp((time - g.t0) / (g.t1 - g.t0), 0, 1));
           out.door = g.open ? u : 1 - u;
+        } else if (g.type === 'lights') {
+          const u = smooth(clamp((time - g.t0) / (g.t1 - g.t0), 0, 1));
+          out.lights = g.on ? u : 1 - u;
         } else if (time <= g.t1) {
           out.fx.push(Object.assign({ age: time - g.t0 }, g));
         }
@@ -438,6 +615,6 @@
       return b;
     }
 
-    return { title: ceremony.title, subtitle: ceremony.subtitle, places: ceremony.places || {}, actors, order, steps, beats, duration: t, stateAt, beatAt };
+    return { title: ceremony.title, subtitle: ceremony.subtitle, places: ceremony.places || {}, chairs: ceremony.chairs || [], furniture, actors, order, steps, beats, duration: t, stateAt, beatAt };
   };
 })();
