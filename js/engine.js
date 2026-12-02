@@ -75,7 +75,8 @@
       const theta = Math.acos(dot);
       if (Math.abs(cross) < 1e-3 || theta < 0.05) { out.push(B); continue; }
       const tanHalf = Math.tan(theta / 2);
-      const t = Math.min(r * tanHalf, ab / 2, bc / 2);
+      // (A leg from the start or to the end has no other corner to share it, so may be used whole.)
+      const t = Math.min(r * tanHalf, i === 1 ? ab : ab / 2, i === points.length - 2 ? bc : bc / 2);
       const rr = t / tanHalf;
       const P1 = [B[0] - u[0] * t, B[1] - u[1] * t];
       const sgn = Math.sign(cross);
@@ -110,7 +111,7 @@
 
     // Furniture: the lodge's plus any the ceremony brings (e.g. a sheet). Pieces with an id can
     // be moved, shown or hidden by the script.
-    const kind = ceremony.candidates === 'multiple' ? 'multiple' : 'single';
+    const kind = String(ceremony.candidates || '').startsWith('multiple') ? 'multiple' : 'single';
     const furniture = (lodge.furniture || []).concat(ceremony.furniture || [])
       .filter((f) => !f.only || f.only === kind)
       .map((f) => Object.assign({}, f));
@@ -409,12 +410,25 @@
             }
             route[route.length - 1] = end;
           }
-          t = procession({ procession: [[g, c]], route, width, speed: a.speed }, t);
+          t = procession({ procession: [[g, c]], route, width, speed: a.speed, turnRadius: a.turnRadius }, t);
         }
         // Then they turn together into their places: about the point between them, or (pivot:
         // 'candidate') the Candidate turns on the spot while the Deacon steps back round him.
         const fT = headingFrom(cT, a.face) ?? toDeg(Math.atan2(cT[0] - gT[0], gT[1] - cT[1]));
         return turnPair(g, c, gT, cT, a.pivot === 'candidate' ? actor(c).pos.slice() : ctr, fT, t, a.wheel);
+      }
+
+      // { pairTurn: ['JD', 'C1'], to, guideTo, about: 'guide' | 'candidate' | 'middle', face, wheel }
+      // A Deacon and his Candidate turn on the spot together into their two places (no walking):
+      // about the Deacon (the Candidate walks round him), the Candidate, or the point between them.
+      if (a.pairTurn) {
+        const [g, c] = a.pairTurn;
+        const cQ = pt(a.to), gQ = pt(a.guideTo);
+        const O = a.about === 'candidate' ? actor(c).pos.slice() : a.about === 'middle'
+          ? [(actor(g).pos[0] + actor(c).pos[0]) / 2, (actor(g).pos[1] + actor(c).pos[1]) / 2] : actor(g).pos.slice();
+        const f = headingFrom(cQ, a.face) ?? actor(c).face;
+        actor(g).wandUse.push(t0 + 0.1);
+        return turnPair(g, c, gQ, cQ, O, f, t0, a.wheel);
       }
 
       if (a.procession) return procession(a, t0);
@@ -570,7 +584,8 @@
         : plan(centres[0], targetsOf(a), a.path, a.lane ?? (units.some((u) => u.length === 2) ? 'pair' : 'outer'), a.dir).slice(1);
       // Corner radius: the offset of the outermost walker from the centre line, so the inner one pivots.
       const widest = Math.max(...units.map((u) => u.length));
-      const turnR = Math.max(12, (widest - 1) * half);
+      // (turnRadius widens it, so the inner walker keeps walking round the corner too.)
+      const turnR = a.turnRadius || Math.max(12, (widest - 1) * half);
       const L0 = new Path(fillet([centres[0], ...route], turnR)).L;
       const v = a.speed || speed;
 
@@ -693,7 +708,11 @@
         const away = Math.hypot(s.x - ac.home[0], s.y - ac.home[1]) > 6;
         if (away && start == null) start = tt;
         if ((!away || tt > t) && start != null) {
-          const a0 = start - step, b0 = tt;
+          // He stands (and takes up his wand) at the start of the beat in which he leaves, together
+          // with anyone else leaving in it, even if he then waits a moment before moving off.
+          const inBeat = beats.filter((x) => x.t0 <= start).pop();
+          const last = ac.trips.length ? ac.trips[ac.trips.length - 1].b : -Infinity;
+          const a0 = Math.max(last, Math.min(start - step, inBeat ? inBeat.t0 : start - step)), b0 = tt;
           ac.trips.push({ a: a0, b: b0, wand: !!ac.alwaysCarries || ac.wandUse.some((u) => u >= a0 && u <= b0) });
           start = null;
         }
@@ -728,7 +747,8 @@
       }
       if (ac.carries && !bare) {
         const away = Math.hypot(st.x - ac.home[0], st.y - ac.home[1]) > 6;
-        const trip = away && ac.trips.find((p) => time >= p.a && time <= p.b);
+        // (On a trip he may still be by his seat: standing, about to move off.)
+        const trip = ac.trips.find((p) => time >= p.a && time <= p.b);
         const withHim = !!(trip && trip.wand);
         // One thing per hand: the wand is carried in the right hand, so anything else he is given
         // goes in his left (holdL).

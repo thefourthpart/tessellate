@@ -134,7 +134,7 @@ Stations named in the ritual are places, e.g. `SWsC` (before the SW, facing him)
 `carries: 'wand'`, and the wand is a real object: it rests across a Deacon's chair while he sits
 there. Each time he gets up he takes it with him if he will need it before he sits down again (to
 escort a Candidate, raise it over him, or hand it to someone), and otherwise leaves it at his chair;
-he can only pick it up again there. This is worked out from the script, so nothing needs marking
+he can only pick it up again there. Deacons leaving their seats in the same beat all stand and take up their wands together at its start, even if one then waits a moment before moving off. This is worked out from the script, so nothing needs marking
 (`R.noWand` is no longer needed). `{ hold: false }` means empty-handed (the JD giving his wand to the WM). Deacons square the lodge only when escorting a Candidate; otherwise
 their moves are direct.
 

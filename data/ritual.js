@@ -146,7 +146,8 @@ window.Tessellate = window.Tessellate || {};
       R.seq({ door: 'open', by: 'IG' }, R.mv('C1', 'threshold', 'E'), R.pose('IG', 'raise', 'threshold'), { wait: 0.8 }, R.pose('IG', 'stand'), R.mv('IG', 'IGaside', 'S'))),
     R.beat('The Candidate is admitted and stands between the Deacons', R.mv('C1', 'inC', 'E')),
     R.beat(`The ${o.right} takes the Candidate by the right hand and leads him to the kneeling stool, the ${o.left} on his left; all three face E`,
-      R.seq(R.esc(o.right, 'C1', 'stoolC', 'stoolR', 'E'), R.mv(o.left, 'stoolL', 'E'))),
+      // The left-hand Deacon sets off with them (once the right-hand Deacon has turned to the Candidate's right).
+      R.esc(o.right, 'C1', 'stoolC', 'stoolR', 'E', { pivot: 'candidate' }), R.mv(o.left, 'stoolL', 'E', { delay: 1.5 })),
     o.layTool
       ? R.beat(`The IG closes the door, lays the ${o.tool} on the SW's pedestal and resumes his seat`,
         R.seq({ door: 'closed', by: 'IG' }, R.mv('IG', 'atSWped', 'W'), { hold: null, who: 'IG' }, R.mv('IG', 'home', 'E')))

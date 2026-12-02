@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The banner's two-tile mark, in gold on the banner's navy. -->
+  <rect width="32" height="32" rx="6" fill="#0b1f44"/>
+  <g transform="rotate(45 16 16)" color="#e2c98b">
+    <rect x="6.5" y="6.5" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <rect x="9" y="9" width="7" height="7" fill="currentColor"/>
+    <rect x="16" y="16" width="7" height="7" fill="currentColor"/>
+  </g>
+</svg>

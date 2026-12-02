@@ -335,4 +335,180 @@ window.Tessellate = window.Tessellate || {};
       },
     ],
   });
+
+  // ======================= Multiple candidates, second version =======================
+  // Built from the single-candidate ceremony: the same report at the door, admission and prayer,
+  // changed only where there are several Candidates (each brought in to stand beside his Deacon, the
+  // AD1 and AD2 conducting the second and third, and the line taken round together). Where the
+  // Candidates go after that follows the first multiple version.
+  const M1 = Tessellate.ceremonies.find((c) => c.id === 'first-multiple');
+  // The Deacons wait in a column from the NW point going S, facing N, each to collect his Candidate.
+  const COLUMN = { JD: [592, 350], AD1: [592, 304], AD2: [592, 258], SD: [592, 212] };
+  // Each Candidate's place in the line in the West, facing E, his Deacon close behind him.
+  const SLOT = { C1: [446, 171], C2: [446, 217], C3: [446, 263], C4: [446, 309] };
+  const GUIDE = { C1: 'JD', C2: 'AD1', C3: 'AD2', C4: 'SD' };
+  // Admitted, the Candidate stands just inside the door; his Deacon comes from the column to his
+  // right, and leads him along the N and up to his place in the line.
+  const OUT = R.OUTSIDE;
+  // As each Deacon leaves the front of the column, those behind him each move up one place.
+  const QUEUE = ['JD', 'AD1', 'AD2', 'SD'];
+  const SPOTS = QUEUE.map((d) => COLUMN[d]);
+  const collect = (c) => {
+    const k = QUEUE.indexOf(GUIDE[c]);
+    return seq(mv(c, 'inC', 'E'), [
+      seq(dr(GUIDE[c], 'inR', 'E'),
+        // The JD and SD carry on round their Candidates to the ends of the line, ready for the prayer;
+        // the ADs end behind theirs.
+        esc(GUIDE[c], c, SLOT[c], c === 'C1' ? 'prayerS' : c === 'C4' ? 'prayerN' : [SLOT[c][0] + 40, SLOT[c][1]], 'E',
+          { via: [[520, 386], [466, 360]], pivot: 'candidate' })),
+      seq({ wait: 1.6 }, QUEUE.slice(k + 1).map((d, j) => mv(d, SPOTS[j], 'N'))),
+    ]);
+  };
+  const admitNext = (c, i) => beat(`The Tyler brings the ${['second', 'third', 'fourth'][i - 1]} Candidate to the door; the IG steps back into the doorway and applies the poniard as he steps to the threshold, then stands aside; the Candidate is admitted and his Deacon collects him and leads him to his place in the line`,
+    seq([seq(mv('TY', [OUT[i][0], 366], 'E'), esc('TY', c, OUT[0], [748, 366], 'E')), mv('IG', 'door', 'W')],
+      mv(c, 'threshold', 'E'), pose('IG', 'raise', 'threshold'), { wait: 0.6 }, pose('IG', 'stand'),
+      mv('IG', 'IGaside', 'S'), collect(c)));
+  // Where the line stands before each Warden (the same distance from each pedestal), where the Warden
+  // stands in front of each Candidate, and where the JD and SD stand at the ends of the line by the SW.
+  const FRONT_JW = { C1: [431, 124], C2: [387, 124], C3: [341, 124], C4: [295, 124] };
+  const FRONT_SW = { C1: [598, 309], C2: [598, 263], C3: [598, 217], C4: [598, 171] };
+  const SW_ENDS = { JD: [552, 355], SD: [552, 125] };
+  // Where the line stands to be presented: facing E, the first Candidate at the S end, each Deacon
+  // behind his Candidate and the SD at the N end; the SW on the first Candidate's right.
+  const PRESENT = { C1: [432, 162], JD: [474, 162], C2: [432, 208], AD1: [474, 208], C3: [432, 254], AD2: [474, 254],
+    C4: [432, 300], SD: [432, 346], SW: [432, 120] };
+  // Leaving the JW: each Deacon stands where the Candidate ahead stood (the JD where he is) with his
+  // Candidate wheeled round to his S, on the S edge of the carpet, all facing W.
+  // Each pair in turn: the Deacon (after the first) steps into the place the Candidate ahead has left,
+  // wheels his Candidate round to his S, and they set off W along the S edge for the SW as soon as
+  // they face W, while the next pair does the same behind them.
+  const toSW = (i) => {
+    const [g, c] = PAIRS[i];
+    // The SD stops in line with the ADs, his Candidate in front of him in his place, then goes round
+    // behind him to his left (the S end of the line).
+    const walk = g === 'SD'
+      ? seq(esc(g, c, [512, 130], [512, 171], 'W'),
+        { pairTurn: [g, c], to: SLOT_SW[c], guideTo: [512, 171], about: 'guide', face: 'W' },
+        mv('SD', SW_ENDS.SD, 'W', { via: [[512, 128]] }))
+      : esc(g, c, SLOT_SW[c], SLOT_SW[g], 'W', { via: [[540, 150]], pivot: 'candidate', turnRadius: 44 });
+    const stepIn = { AD1: dr('AD1', ROW.AD1, 'W', { via: [[431, 210]] }), AD2: dr('AD2', ROW.AD2, 'W', { via: [[387, 210]] }),
+      SD: dr('SD', ROW.SD, 'W', { via: [[270, 214], [341, 214]] }) }[g];
+    return seq(...(stepIn ? [stepIn] : []), { pairTurn: [g, c], to: ROW[c], guideTo: ROW[g], face: 'W' },
+      i + 1 < PAIRS.length ? [walk, toSW(i + 1)] : walk);
+  };
+  const ROW = { JD: [477, 170], C1: [477, 130], AD1: [431, 170], C2: [431, 130], AD2: [387, 170], C3: [387, 130],
+    SD: [341, 170], C4: [341, 130] };
+  // Each pair's place before the SW: the Candidates in a line facing W, the ADs behind theirs, and
+  // the JD and SD at the two ends.
+  const SLOT_SW = { C1: [552, 309], C2: [552, 263], C3: [552, 217], C4: [552, 171],
+    JD: SW_ENDS.JD, AD1: [512, 263], AD2: [512, 217], SD: SW_ENDS.SD };
+  // A Warden comes out and stands in front of each Candidate in turn to be struck thrice on the right
+  // shoulder; goes back to his seat and questions the JD; then comes out again to say 'Enter free' to each.
+  // face: the way he faces the Candidates; o.out / o.back: his way out of and back to his seat.
+  const wardenBeats = (W, front, face, o) => [
+    beat(`The ${W} comes out and stands in front of each Candidate in turn; each strikes him thrice on the right shoulder`,
+      seq(...each((c, i) => seq(mv(W, front[c], face, i ? {} : { via: o.out }), { tap: 3, by: c, target: W })))),
+    beat(`The ${W} returns to his seat and questions the JD, who answers for the Candidates`,
+      seq(mv(W, 'home', null, { via: o.back }), say(W, 'Questions', 'JD', 1.8), say('JD', 'Answers for the Candidates', W, 2))),
+    beat(`The ${W} comes out again and says 'Enter free' to each Candidate in turn, then resumes his seat`,
+      seq(...each((c, i) => seq(mv(W, front[c], face, i ? {} : { via: o.out }), say(W, 'Enter free…', c, 1.3))),
+        mv(W, 'home', null, { via: o.back }))),
+  ];
+  // The JW's step: the JD strikes him with the first Candidate's hand (as with a single Candidate).
+  const jwStep = Object.assign({}, M1.steps[4], {
+    beats: M1.steps[4].beats.map((b, i) => (i === 1
+      ? beat("The JW comes out of his seat; the JD strikes him thrice on the right shoulder with the first Candidate's hand",
+        seq(mv('JW', 'JWout', 'N', { via: [[406, 38], [406, 90]] }), { tap: 3, by: 'C1', target: 'JW' }))
+      : i === 2
+        ? beat('The JW returns to his seat (sitting by the E side) and questions the JD',
+          seq(mv('JW', 'home', 'N', { via: [[318, 100], [318, 38]] }), say('JW', 'Questions', 'JD', 1.8), say('JD', 'Answers for the Candidates', 'JW', 2)))
+        : b)),
+  });
+
+  Tessellate.ceremonies.push({
+    id: 'first-multiple2', ceremony: 'first', candidates: 'multiple2',
+    title: 'Initiation', subtitle: 'Multiple candidates (2) · First Degree',
+    source: 'Emulation working, adapted for four candidates',
+    places: M1.places,
+    officers: R.officers({ candidates: R.candidates(4) }),
+    steps: [
+      { title: 'Announcing the Candidates', beats: R.report({ tyKnocks: 3, jwKnocks: 3, sign: 'EA' }) },
+      {
+        title: 'Admission',
+        beats: [
+          beat('The IG takes the poniard and goes to the door; the Deacons and Assistant Deacons line up from the NW point going S, facing N, to await their Candidates',
+            { hold: 'poniard', who: 'IG' }, mv('IG', 'door', 'W'),
+            dr('JD', COLUMN.JD, 'N'), dr('AD1', COLUMN.AD1, 'N'), { delay: 1.2, ...dr('AD2', COLUMN.AD2, 'N') },
+            dr('SD', COLUMN.SD, 'N', { delay: 2.5 })),
+          beat('The IG opens the door and applies the poniard to the first Candidate, then stands aside',
+            seq({ door: 'open', by: 'IG' }, mv('C1', 'threshold', 'E'), pose('IG', 'raise', 'threshold'), { wait: 0.8 }, pose('IG', 'stand'),
+              mv('IG', 'IGaside', 'S'))),
+          beat('The first Candidate is admitted; the JD collects him and leads him to the head of the line in the West, then goes to the S end of the line', collect('C1')),
+          ...['C2', 'C3', 'C4'].map((c, i) => admitNext(c, i + 1)),
+          beat("The IG closes the door, lays the poniard on the SW's pedestal and resumes his seat",
+            seq({ door: 'closed', by: 'IG' }, mv('IG', 'atSWped', 'W'), { hold: null, who: 'IG' }, mv('IG', 'home', 'E'))),
+          beat('The WM questions the Candidates', seq(say('WM', 'Questions', 'C1', 1.6), say('C1', 'Answer together', 'WM', 1.2))),
+        ],
+      },
+      {
+        title: 'Prayer',
+        beats: [
+          beat('The Candidates kneel where they stand, the JD and SD at either end of the line', pose(CANDS, 'kneel')),
+          beat("The WM and Wardens each knock once; all stand with the sign of reverence; the Deacons at either end cross their wands over the Candidates' heads; the WM says the prayer",
+            seq(R.threeKnocks(), [R.sign('ALL', 'R'), pose(['JD', 'SD'], 'raise', 'westLineMid'), say('WM', 'Prayer', null, 3.4)], say('IPM', 'Responds', null, 1.2),
+              R.cut('ALL'))),
+          beat('The Candidates rise; the Deacons lower their wands and return beside them',
+            pose([...CANDS, 'JD', 'SD'], 'stand'), mv('JD', 'JDinLine', 'E', { via: [[488, 125]] }), mv('SD', 'SDinLine', 'E', { via: [[488, 355]] })),
+        ],
+      },
+      {
+        title: 'Perambulation',
+        beats: [
+          beat('The WM and Wardens each knock once; the WM tells the Brethren the Candidates will pass in view',
+            seq(R.threeKnocks(), say('WM', 'Announces', null, 2))),
+          beat("The Deacons lead the Candidates in a line up the N, squaring the NE and SE corners, before the JW; all face S; the JD and SD step to the ends of the line",
+            seq({ procession: PAIRS, route: [[510, 150], [572, 150], [572, 330], [152, 330], 'JWturn', 'JWline'] }, face(LINE, 'S'),
+              [mv('JD', [477, 170], 'S', { via: [[474, 204]] }), mv('SD', [246, 170], 'S', { via: [[249, 204]] })])),
+          ...wardenBeats('JW', FRONT_JW, 'N', { out: [[406, 38], [406, 90]], back: [[318, 100], [318, 38]] }),
+        ],
+      },
+      {
+        title: 'Perambulation to the SW',
+        beats: [
+          beat("The JD stands still and wheels the first Candidate round to his S, and as soon as they face W they set off along the S edge; each Assistant Deacon and then the SD steps into the place the Candidate ahead has left, wheels his own Candidate round to his S and follows; each pair squares round the SW corner and halts before the SW, all facing W, the JD and SD going to the ends of the line",
+            toSW(0)),
+          ...wardenBeats('SW', FRONT_SW, 'E', { out: [[684, 296], [630, 300]], back: [[630, 186], [684, 186]] }),
+          beat("The JD steps behind the first Candidate and the SD behind the fourth; pair by pair the line wheels E a square and back S along the back of the line, so that the Candidates stand in a line facing E with the first at the S end, each Deacon behind his Candidate (the SD at the N end)",
+            seq([mv('JD', [516, 309], 'W', { via: [[516, 340]] }), mv('SD', [516, 171], 'W', { via: [[516, 140]] })],
+              // (The SD stops behind the fourth Candidate, then walks round behind him to the N end.)
+              PAIRS.map(([g, c], i) => ({ delay: i * 2.4, ...seq(
+                esc(g, c, PRESENT[c], g === 'SD' ? [474, PRESENT[c][1]] : PRESENT[g], 'E', { via: [[534, 332], [453, 332]], turnRadius: 30, pivot: 'candidate' }),
+                ...(g === 'SD' ? [mv('SD', PRESENT.SD, 'E', { via: [[474, 346]] })] : [])) })))),
+          beat('The SW leaves his seat by the N side and comes round to stand on the right of the first Candidate; he presents the Candidates to the WM; the WM questions them',
+            seq(mv('SW', PRESENT.SW, 'E', { via: [[684, 296], [620, 300], [620, 112], [470, 112]] }),
+              R.sign('SW', 'EA'), say('SW', 'Presents the Candidates', 'WM', 2), R.cut('SW'), say('WM', 'Questions', 'C1', 2.4), say('C1', 'Answer together', 'WM', 1.4))),
+          beat('The SW returns to his seat by the S side', mv('SW', 'home', 'E', { via: [[470, 112], [620, 112], [684, 186]] })),
+        ],
+      },
+      ...M1.steps.slice(6, 10),
+      {
+        title: 'Retiring',
+        beats: [
+          beat("The Deacons lead the Candidates directly to the N of the SW's pedestal; all face E",
+            seq({ procession: PAIRS, route: [[152, 150], [300, 150], [560, 296]] }, face(LINE, 'E'))),
+          beat('The Candidates salute the WM as Masons before leaving the Lodge', salute(CANDS, 'EA')),
+          beat('The Deacons lead them to the door; the IG goes ahead, opens it and stands aside',
+            seq(mv('IG', 'door', 'W'), { door: 'open', by: 'IG' }, mv('IG', 'IGaside', 'S')),
+            seq({ wait: 1.5 }, { procession: PAIRS, route: [[600, 372], [650, 408]] })),
+          beat('The Candidates leave the Lodge one after another; the IG closes the door',
+            seq({ procession: CANDS, route: ['threshold', [886, 410]] }, { door: 'closed', by: 'IG' })),
+          beat('The Deacons and the IG resume their seats',
+            mv('IG', 'home', 'E'), mv('JD', 'home', 'E', { via: [[600, 300], [600, 180]], delay: 0.6 }),
+            mv('AD1', 'home', 'N', { via: [[360, 330], [330, 200]], delay: 0.3 }), mv('AD2', 'home', 'N', { via: [[360, 330], [330, 200]], delay: 1.2 }),
+            mv('SD', 'home', 'S', { via: [[400, 330], [150, 330]], delay: 2 })),
+        ],
+      },
+      ...M1.steps.slice(11),
+    ],
+  });
 })();

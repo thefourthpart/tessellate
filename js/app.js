@@ -330,7 +330,14 @@
     }
     if (!target) return;
     const grow = Math.min(1, (s.poseSince || 0) / 0.45);
-    const dx = target[0] - s.x, dy = target[1] - s.y, L = Math.hypot(dx, dy) || 1;
+    let dx = target[0] - s.x, dy = target[1] - s.y, L = Math.hypot(dx, dy) || 1;
+    // A wand is only so long: held out it reaches no further than over the head of the Candidate
+    // beside him (two tokens' width from his centre), however far away it is pointed.
+    const WAND_REACH = 2 * R + 4;
+    if (!(s.hold && s.hold !== 'wand' && s.hold !== 'gavel' && !deaconWand) && L > WAND_REACH) {
+      target = [s.x + (dx / L) * WAND_REACH, s.y + (dy / L) * WAND_REACH];
+      dx = target[0] - s.x; dy = target[1] - s.y; L = WAND_REACH;
+    }
     const sx = s.x + (dx / L) * (R - 2), sy = s.y + (dy / L) * (R - 2);
     const ex = sx + (target[0] - sx) * grow, ey = sy + (target[1] - sy) * grow;
     const tool = !deaconWand && s.hold && s.hold !== 'wand' && s.hold !== 'gavel' ? s.hold : null;
@@ -603,11 +610,13 @@
 
   function tick(now) {
     if (!playing) return;
-    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    // (A frame's timestamp can be a little before the press that started playback: never step back.)
+    const dt = Math.max(0, Math.min(0.1, (now - lastFrame) / 1000));
     lastFrame = now;
     let nt = t + dt * rate;
     if ($('optPause').checked) {
-      const cur = C.beatAt(t);
+      // The beat now playing: at the exact end of one beat (where it paused), that is the next one.
+      const cur = C.beatAt(t + 1e-3);
       if (nt >= cur.t1 - 1e-6 && cur.index < C.beats.length - 1) {
         t = cur.t1; render(); setPlaying(false); return;
       }
@@ -655,7 +664,8 @@
     { id: 'installation', label: 'Installation' },
     { id: 'closing', label: 'Closing' },
   ];
-  const CANDIDATES = { single: 'Single candidate', multiple: 'Multiple candidates' };
+  // multiple2: a second take on the multiple-candidate ceremony, offered only where one is scripted.
+  const CANDIDATES = { single: 'Single candidate', multiple: 'Multiple candidates', multiple2: 'Multiple candidates (2)' };
   // Default: the first ceremony in the picker, and the first candidate option (Single).
   let choice = { ceremony: CEREMONIES[0].id, candidates: Object.keys(CANDIDATES)[0] };
 
@@ -665,7 +675,13 @@
     $('ceremony').value = def.id;
     const seg = $('candidates');
     seg.hidden = !def.degree;
-    seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.value === choice.candidates)));
+    seg.querySelectorAll('button').forEach((b) => {
+      b.setAttribute('aria-checked', String(b.dataset.value === choice.candidates));
+      // Single and Multiple are always offered for a degree; other versions only where scripted.
+      b.hidden = !['single', 'multiple'].includes(b.dataset.value)
+        && !T.ceremonies.some((c) => c.ceremony === def.id && c.candidates === b.dataset.value);
+    });
+    if (def.degree && seg.querySelector(`button[data-value="${choice.candidates}"]`).hidden) return choose({ candidates: 'multiple' });
     const script = T.ceremonies.find((c) => c.ceremony === def.id && (!def.degree || c.candidates === choice.candidates));
     const sub = def.degree ? CANDIDATES[choice.candidates] : '';
     history.replaceState(null, '', '#' + def.id + (def.degree ? '-' + choice.candidates : ''));
@@ -779,7 +795,7 @@
     });
     return out;
   }
-  window.TessellateApp = { seek: (s) => { setPlaying(false); seek(s); }, check, audit, get compiled() { return C; } };
+  window.TessellateApp = { seek: (s) => { setPlaying(false); seek(s); }, check, audit, get compiled() { return C; }, get time() { return t; }, get playing() { return playing; } };
 
   init();
 })();

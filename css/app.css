@@ -296,3 +296,4 @@ body {
   .time { display: none; }
   .brand-sub { display: none; }
 }
+.seg button[hidden] { display: none; }
