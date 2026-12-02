@@ -5,6 +5,8 @@
   const NS = 'http://www.w3.org/2000/svg';
   const $ = (id) => document.getElementById(id);
   const R = (T.lodge && T.lodge.tokenRadius) || 12; // token radius
+  // Where a door knocker sits in the door leaf's own frame (side +1 = inside the lodge, -1 = outside).
+  const KNOCKER = (side) => [lodge.door.length / 2, side * 11];
 
   function el(tag, attrs, parent) {
     const n = document.createElementNS(NS, tag);
@@ -112,7 +114,15 @@
     // Door: a gap in the wall plus a swinging leaf.
     const d = lodge.door;
     el('line', { class: 'door-gap', x1: d.hinge[0], y1: d.hinge[1] + 2, x2: d.hinge[0], y2: d.hinge[1] + d.length - 2 }, g);
-    layers.door = el('line', { class: 'door', x1: 0, y1: 0, x2: d.length, y2: 0 }, g);
+    // The leaf swings with a knocker on each face: a gavel on its side, handle towards the door.
+    // In the leaf's own frame +y is the lodge side once it is closed.
+    layers.door = el('g', {}, g);
+    el('line', { class: 'door', x1: 0, y1: 0, x2: d.length, y2: 0 }, layers.door);
+    [['inside', 1], ['outside', -1]].forEach(([, side]) => {
+      const [kx, ky] = KNOCKER(side);
+      el('use', { class: 'knocker', href: '#i-gavel', x: -5, y: -5, width: 10, height: 10,
+        transform: `translate(${kx},${ky}) rotate(${side > 0 ? 180 : 0})` }, layers.door);
+    });
     el('circle', { cx: d.hinge[0], cy: d.hinge[1], r: 2.6, fill: '#12295a' }, g);
   }
 
@@ -162,8 +172,28 @@
     layers.dark = el('rect', { class: 'dark', x: lodge.viewBox[0], y: lodge.viewBox[1], width: lodge.viewBox[2], height: lodge.viewBox[3], opacity: 0 }, svg);
     layers.trails = el('g', { class: 'trails' }, svg);
     layers.under = el('g', { class: 'fx-under' }, svg);
-    layers.wands = el('g', { class: 'wands' }, svg);
+    // A wand put down beside its owner's seat when he hasn't got it with him: a small mark just in
+    // front of the chair, to one side, pointing towards the carpet.
+    layers.seatWands = {};
+    const sw = el('g', { class: 'seat-wands' }, svg);
+    const pv = lodge.pavement;
+    C.order.forEach((id) => {
+      const a = C.actors[id];
+      if (!a.carries) return;
+      const [hx, hy] = a.home;
+      // Which way the carpet is from the seat.
+      const dx = hx < pv.x ? 1 : hx > pv.x + pv.w ? -1 : 0, dy = dx ? 0 : (hy < pv.y ? 1 : -1);
+      const side = 9; // off to the chair's right as he faces the carpet
+      const bx = hx + dx * 25 - dy * side, by = hy + dy * 25 + dx * side;
+      const g = el('g', { class: 'seat-wand' }, sw);
+      el('line', { x1: bx, y1: by, x2: bx + dx * 12, y2: by + dy * 12 }, g);
+      el('circle', { cx: bx + dx * 12, cy: by + dy * 12, r: 1.7 }, g);
+      el('title', {}, g).textContent = `${a.name}'s wand`;
+      layers.seatWands[id] = g;
+    });
     layers.actors = el('g', { class: 'actors' }, svg);
+    // Wands are drawn over the tokens, so a wand crossed over a Candidate's head is plain to see.
+    layers.wands = el('g', { class: 'wands' }, svg);
     layers.over = el('g', { class: 'fx-over' }, svg);
 
     C.order.forEach((id) => {
@@ -177,10 +207,20 @@
       el('circle', { class: 'token', r: R, filter: 'url(#shadow)' }, g);
       const lbl = el('text', { class: 'lbl', y: 4.5 }, g);
       lbl.textContent = id;
+      // What he holds: right hand at the top right, left hand at the top left.
       const prop = el('g', { class: 'prop', transform: `translate(${R * 0.8},${-R * 0.8})` }, g);
       el('circle', { r: 8.5 }, prop);
       const use = el('use', { x: -6, y: -6, width: 12, height: 12 }, prop);
-      nodes[id] = { g, rot, prop, use, token: g.querySelector('.token'), item: undefined };
+      const propL = el('g', { class: 'prop', transform: `translate(${-R * 0.8},${-R * 0.8})` }, g);
+      el('circle', { r: 8.5 }, propL);
+      const useL = el('use', { x: -6, y: -6, width: 12, height: 12 }, propL);
+      propL.style.display = 'none';
+      // The sign being given, as a small tag at the bottom right (the held item is top right).
+      const sg = el('g', { class: 'sign-tag', transform: `translate(${R * 0.55},${R * 0.82})` }, g);
+      const sgPath = el('path', {}, sg);
+      const sgText = el('text', { x: 0, y: 3.1 }, sg);
+      sg.style.display = 'none';
+      nodes[id] = { g, rot, prop, use, propL, useL, sg, sgPath, sgText, token: g.querySelector('.token'), item: undefined, itemL: undefined, sign: undefined };
     });
   }
 
@@ -198,6 +238,7 @@
       const r = layers.furniture[id];
       r.setAttribute('x', f.x.toFixed(2)); r.setAttribute('y', f.y.toFixed(2));
       r.setAttribute('opacity', f.opacity.toFixed(3));
+      r.setAttribute('transform', f.rot ? `rotate(${f.rot.toFixed(1)} ${f.cx.toFixed(2)} ${f.cy.toFixed(2)})` : '');
     });
     layers.dark.setAttribute('opacity', ((1 - S.lights) * 0.42).toFixed(3));
 
@@ -212,15 +253,38 @@
       n.g.classList.toggle('kneeling', kneel);
       n.g.classList.toggle('lying', lie);
 
+      // Raising uses the wand, or whatever tool he holds (e.g. the IG's poniard); reaching is a tap
+      // with the hand. A Deacon raises his wand in his left hand, so anything in his right (e.g. the
+      // square at the Second Degree obligation) stays shown on his token.
       const usingWand = s.pose === 'raise' || s.pose === 'reach';
-      const item = usingWand ? null : s.hold;
+      const deaconWand = s.pose === 'raise' && C.actors[id].carries === 'wand';
+      // Crossing, the wand moves to his left hand, so whatever was in his left goes to his right.
+      const item = deaconWand ? (s.holdL || (s.hold && s.hold !== 'wand' ? s.hold : null)) : (usingWand ? null : s.hold);
+      const itemL = usingWand ? null : (s.holdL || null);
       if (item !== n.item) {
         n.item = item;
         n.prop.style.display = item ? '' : 'none';
         if (item) n.use.setAttribute('href', `#i-${item}`);
       }
-      if (usingWand) drawWand(s, S);
+      if (itemL !== n.itemL) {
+        n.itemL = itemL;
+        n.propL.style.display = itemL ? '' : 'none';
+        if (itemL) n.useL.setAttribute('href', `#i-${itemL}`);
+      }
+      if (s.sign !== n.sign) {
+        n.sign = s.sign;
+        n.sg.style.display = s.sign ? '' : 'none';
+        if (s.sign) {
+          n.sgText.textContent = s.sign;
+          const w = s.sign.length > 1 ? 15 : 10; // body width
+          n.sgPath.setAttribute('d', `M${-w / 2},-5.5 H${w / 2} L${w / 2 + 5},0 L${w / 2},5.5 H${-w / 2} Z`);
+        }
+      }
+      if (s.pose === 'reach') drawTap(s, S);
+      else if (usingWand) drawWand(s, S, deaconWand);
 
+      const sw = layers.seatWands[id];
+      if (sw) sw.style.display = s.wandAtSeat ? '' : 'none';
       const seat = layers.seats[id];
       if (seat) {
         const a = C.actors[id];
@@ -234,7 +298,30 @@
     $('time').textContent = `${fmt(t)} / ${fmt(C.duration)}`;
   }
 
-  function drawWand(s, S) {
+  // A tap with the hand (on a shoulder or temple): an arm reaching out that strikes in time with
+  // each tap's ripple, ending in a hand rather than a wand's gold tip.
+  function drawTap(s, S) {
+    let target = s.target;
+    if (s.targetId) {
+      const o = S.actors[s.targetId];
+      const dx = o.x - s.x, dy = o.y - s.y, L = Math.hypot(dx, dy) || 1;
+      target = [o.x - (dx / L) * (R - 4), o.y - (dy / L) * (R - 4)];
+    }
+    if (!target) return;
+    const dx = target[0] - s.x, dy = target[1] - s.y, L = Math.hypot(dx, dy) || 1;
+    const sx = s.x + (dx / L) * (R - 2), sy = s.y + (dy / L) * (R - 2);
+    // The taps land at 0.3s and then every 0.45s (with their ripples); after the last the arm withdraws.
+    const k = (s.poseSince || 0) - 0.3, last = ((s.taps || 1) - 1) * 0.45;
+    const reach = k < 0 ? 1 + k / 0.3
+      : k <= last ? 0.7 + 0.3 * Math.cos((k / 0.45) * 2 * Math.PI)
+        : 1 - (k - last) / 0.4;
+    if (reach <= 0.02) return;
+    const ex = sx + (target[0] - sx) * reach, ey = sy + (target[1] - sy) * reach;
+    el('line', { class: 'tap-arm', x1: sx, y1: sy, x2: ex, y2: ey }, layers.wands);
+    el('circle', { class: 'tap-hand', cx: ex, cy: ey, r: 4.2 }, layers.wands);
+  }
+
+  function drawWand(s, S, deaconWand) {
     let target = s.target;
     if (s.targetId) {
       const o = S.actors[s.targetId];
@@ -246,6 +333,30 @@
     const dx = target[0] - s.x, dy = target[1] - s.y, L = Math.hypot(dx, dy) || 1;
     const sx = s.x + (dx / L) * (R - 2), sy = s.y + (dy / L) * (R - 2);
     const ex = sx + (target[0] - sx) * grow, ey = sy + (target[1] - sy) * grow;
+    const tool = !deaconWand && s.hold && s.hold !== 'wand' && s.hold !== 'gavel' ? s.hold : null;
+    if (tool === 'poniard' || tool === 'sword') {
+      // A blade held out at the target: grip, cross-guard, then a tapering blade to the point.
+      const ux = dx / L, uy = dy / L, px = -uy, py = ux;
+      const len = Math.hypot(ex - sx, ey - sy);
+      if (len < 4) return;
+      const at = (d, w) => [sx + ux * d + px * w, sy + uy * d + py * w];
+      const grip = Math.min(9, len * 0.3), bw = tool === 'sword' ? 3.2 : 4;
+      const g = el('g', { class: 'blade' }, layers.wands);
+      el('line', { class: 'blade-grip', x1: sx, y1: sy, x2: at(grip, 0)[0], y2: at(grip, 0)[1] }, g);
+      const q = (p) => p.map((v) => v.toFixed(1)).join(',');
+      el('polygon', { class: 'blade-steel', points: [at(grip, bw), at(len, 0), at(grip, -bw)].map(q).join(' ') }, g);
+      el('line', { class: 'blade-guard', x1: at(grip, 7)[0], y1: at(grip, 7)[1], x2: at(grip, -7)[0], y2: at(grip, -7)[1] }, g);
+      return;
+    }
+    if (tool) {
+      // Another tool (the square, the compasses) is shown held against the Candidate.
+      const pr = el('g', { class: 'prop held', transform: `translate(${ex.toFixed(1)},${ey.toFixed(1)})` }, layers.wands);
+      el('circle', { r: 8.5 }, pr);
+      el('use', { href: `#i-${tool}`, x: -6, y: -6, width: 12, height: 12 }, pr);
+      return;
+    }
+    // Drawn straight from the token towards the target, so crossed wands meet symmetrically.
+    el('line', { class: 'wand-halo', x1: sx, y1: sy, x2: ex, y2: ey }, layers.wands);
     el('line', { class: 'wand-line', x1: sx, y1: sy, x2: ex, y2: ey }, layers.wands);
     el('circle', { class: 'wand-tip', cx: ex, cy: ey, r: 3.4 }, layers.wands);
   }
@@ -261,8 +372,7 @@
           el('circle', { class: 'fx-focus', cx: s.x, cy: s.y, r: R + 5 + pulse * 3, opacity: 0.4 + pulse * 0.6 }, layers.under);
         });
       } else if (f.type === 'knock') {
-        let at = f.at;
-        if (f.targetId) { const o = S.actors[f.targetId]; at = [o.x, o.y]; }
+        const at = knockOrigin(f, S);
         const gap = 0.45;
         let done = 0;
         for (let i = 0; i < f.n; i++) {
@@ -271,11 +381,11 @@
           done++;
           if (a < 0.7) {
             const u = a / 0.7;
-            el('circle', { class: 'fx-knock', cx: at[0], cy: at[1], r: (f.soft ? R * 0.5 : R * 0.7) + u * 26, opacity: 1 - u }, layers.over);
+            el('circle', { class: 'fx-knock', cx: at[0], cy: at[1], r: (f.soft ? R * 0.5 : 8) + u * (f.soft ? 26 : 16), opacity: 1 - u }, layers.over);
           }
         }
         for (let i = 0; i < f.n; i++) {
-          el('circle', { class: `fx-knock-dot${i < done ? '' : ' off'}`, cx: at[0] - (f.n - 1) * 5 + i * 10, cy: at[1] - (f.soft ? R + 10 : R + 30), r: 3.4 }, layers.over);
+          el('circle', { class: `fx-knock-dot${i < done ? '' : ' off'}`, cx: at[0] - (f.n - 1) * 3.5 + i * 7, cy: at[1] - (f.soft ? R + 7 : 13), r: 2.3 }, layers.over);
         }
       } else if (f.type === 'say') {
         const a = S.actors[f.from];
@@ -294,6 +404,21 @@
         pill(a.x, a.y - R - 12, f.from + (f.to ? ` → ${f.to}` : ''), f.text, fade);
       }
     });
+  }
+
+  // Where a knock sounds: the knocker on the door (outside for the Tyler, inside for the IG),
+  // the gavel of an officer holding one, or else the shoulder or place it was aimed at.
+  function knockOrigin(f, S) {
+    if (f.targetId) { const o = S.actors[f.targetId]; return [o.x, o.y]; }
+    if (f.door || f.by === 'TY' || f.by === 'IG') {
+      const d = lodge.door, ang = (d.closed + (d.open - d.closed) * S.door) * Math.PI / 180;
+      const [kx, ky] = KNOCKER(f.by === 'IG' ? 1 : -1);
+      return [d.hinge[0] + kx * Math.cos(ang) - ky * Math.sin(ang), d.hinge[1] + kx * Math.sin(ang) + ky * Math.cos(ang)];
+    }
+    const s = f.by && S.actors[f.by];
+    if (s && s.hold === 'gavel' && s.pose !== 'raise' && s.pose !== 'reach') return [s.x + R * 0.8, s.y - R * 0.8];
+    if (s) return [s.x, s.y];
+    return f.at;
   }
 
   function pill(x, y, who, text, opacity) {
@@ -575,7 +700,6 @@
     $('optRoutes').addEventListener('change', () => { shownBeat = -1; render(); });
     const showPlaces = () => svg.classList.toggle('show-places', $('optPlaces').checked);
     $('optPlaces').addEventListener('change', showPlaces); showPlaces();
-    $('optSeats').addEventListener('change', (e) => svg.classList.toggle('hide-seat-labels', !e.target.checked));
     $('follow').addEventListener('change', (e) => {
       follow = e.target.value;
       svg.classList.toggle('following', !!follow);

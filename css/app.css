@@ -122,7 +122,6 @@ body {
 .seat rect { fill: #e9e2d1; stroke: #d3c9b1; stroke-width: 1; }
 .seat text { font: 700 11px var(--sans); fill: #a99d82; text-anchor: middle; opacity: 0; transition: opacity .3s; }
 .seat.empty text { opacity: 1; }
-.hide-seat-labels .seat text { display: none; }
 .places { display: none; pointer-events: none; }
 .show-places .places { display: inline; }
 .places circle { fill: #fff; stroke: #c0267a; stroke-width: 2; }
@@ -140,6 +139,11 @@ body {
 .actor.kneeling .kneel-ring { opacity: 1; }
 .actor .prop circle { fill: #fff; stroke: #c9bfa6; stroke-width: .8; }
 .actor .prop use { color: var(--navy-900); }
+.wands .prop circle { fill: #fff; stroke: #c9bfa6; stroke-width: .8; }
+.wands .prop use { color: var(--navy-900); }
+.blade-steel { fill: #dfe3ea; stroke: #4a5568; stroke-width: 1; stroke-linejoin: round; }
+.blade-grip { stroke: #4a2f1f; stroke-width: 3.4; stroke-linecap: round; }
+.blade-guard { stroke: #b8954a; stroke-width: 2.4; stroke-linecap: round; }
 
 .g-principal .token { fill: var(--navy-800); stroke: var(--gold); }
 .g-principal .lbl { fill: #fff; }
@@ -178,10 +182,18 @@ body {
 .fx-pill rect { fill: var(--navy-900); }
 .fx-pill text { font: 600 9px var(--sans); fill: #fff; }
 .fx-pill .who { fill: var(--gold-light); }
-.fx-knock { fill: none; stroke: var(--maroon); stroke-width: 2; }
+.fx-knock { fill: none; stroke: var(--maroon); stroke-width: 1.6; }
+.knocker { color: #12295a; }
 .fx-knock-dot { fill: var(--maroon); }
 .fx-knock-dot.off { fill: none; stroke: var(--maroon); stroke-width: 1; }
 .fx-focus { fill: none; stroke: var(--gold); stroke-width: 2; }
+.sign-tag path { fill: #fff; stroke: #12295a; stroke-width: 1.3; stroke-linejoin: round; }
+.sign-tag text { font: 700 7.5px var(--sans); fill: #12295a; text-anchor: middle; letter-spacing: -.2px; }
+.seat-wand line { stroke: #4a2f1f; stroke-width: 1.6; stroke-linecap: round; }
+.seat-wand circle { fill: var(--gold); }
+.tap-arm { stroke: #12295a; stroke-width: 4.2; stroke-linecap: round; opacity: .85; }
+.tap-hand { fill: #f3e6cf; stroke: #12295a; stroke-width: 1.4; }
+.wand-halo { stroke: #fffdf7; stroke-width: 5.6; stroke-linecap: round; opacity: .9; }
 .wand-line { stroke: #4a2f1f; stroke-width: 3; stroke-linecap: round; }
 .wand-tip { fill: var(--gold); stroke: #4a2f1f; stroke-width: .8; }
 

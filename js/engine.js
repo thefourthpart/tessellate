@@ -102,7 +102,7 @@
     ceremony.officers.forEach((o) => {
       const face = typeof o.face === 'number' ? o.face : DIRS[o.face] ?? 0;
       actors[o.id] = Object.assign({}, o, {
-        face0: face, hold0: o.hold || null, carries: o.carries || null, events: [], noCarry: [],
+        face0: face, hold0: o.hold || null, holdNow: o.hold || null, carries: o.carries || null, events: [], noCarry: [], wandUse: [], trips: [],
         pos: o.home.slice(), face,
       });
       order.push(o.id);
@@ -119,6 +119,7 @@
       if (!f.id) return;
       f.c0 = [f.x + f.w / 2, f.y + f.h / 2];
       f.cur = f.c0.slice();
+      f.curRot = f.rot || 0;
       f.vis = !f.hidden;
       f.events = [];
       furn[f.id] = f;
@@ -269,7 +270,9 @@
           ac.pos = P.pts[P.pts.length - 1].slice();
           ac.face = turn(P.dirAt(P.L)) ?? ac.face;
         }
-        return addFace(ac, t, headingFrom(ac.pos, a.face));
+        // Back in his seat with no facing given, he sits the way his seat faces.
+        const f = a.face == null && a.to === 'home' ? ac.face0 : headingFrom(ac.pos, a.face);
+        return addFace(ac, t, f);
       }
 
       if (a.face != null && a.who) {
@@ -284,6 +287,7 @@
         who(a.who).forEach((id) => {
           beat.actors.add(id);
           actor(id).events.push({ type: 'pose', t0, pose: a.pose, target: a.target ? pt(a.target) : null });
+          if (a.pose === 'raise') actor(id).wandUse.push(t0 + 0.1);
         });
         return t0 + (a.dur || 0.6);
       }
@@ -292,6 +296,8 @@
         who(a.who).forEach((id) => {
           beat.actors.add(id);
           actor(id).events.push({ type: 'hold', t0, item: a.hold });
+          actor(id).holdNow = a.hold;
+          if (a.hold === false) actor(id).wandUse.push(t0 + 0.1); // handing his wand to someone
         });
         return t0 + 0.3;
       }
@@ -306,7 +312,12 @@
       if (a.knock) {
         const dur = a.knock * 0.5 + 0.5;
         if (a.by) beat.actors.add(a.by);
-        globals.push({ type: 'knock', t0, t1: t0 + dur, at: pt(a.at), n: a.knock });
+        // A Principal Officer takes up his gavel to knock and lays it down again afterwards.
+        const kb = a.by && actors[a.by];
+        if (kb && kb.gavel) {
+          kb.events.push({ type: 'hold', t0, item: 'gavel' }, { type: 'hold', t0: t0 + dur, item: kb.holdNow });
+        }
+        globals.push({ type: 'knock', t0, t1: t0 + dur, at: pt(a.at), n: a.knock, by: a.by || null, door: a.at === 'doorway' });
         return t0 + dur;
       }
 
@@ -314,7 +325,7 @@
         const dur = a.tap * 0.5 + 0.6;
         const ac = actor(a.by);
         beat.actors.add(a.by);
-        ac.events.push({ type: 'pose', t0, t1: t0 + dur, pose: 'reach', targetId: a.target });
+        ac.events.push({ type: 'pose', t0, t1: t0 + dur, pose: 'reach', targetId: a.target, n: a.tap });
         globals.push({ type: 'knock', t0: t0 + 0.3, t1: t0 + dur, targetId: a.target, n: a.tap, soft: true });
         return t0 + dur;
       }
@@ -327,6 +338,7 @@
 
       // { furniture: 'stoolW', to: 'prayerStool', by: 'SD' }  moves a piece (its centre) to a point;
       // { furniture: 'sheet', show: true }  lays it out (or takes it up with show: false).
+      // turn: 90 also turns it to that angle (degrees, clockwise from how lodge.js draws it).
       if (a.furniture) {
         const f = furn[a.furniture];
         if (!f) throw new Error('Unknown furniture: ' + a.furniture);
@@ -335,6 +347,7 @@
         const ev = { t0, t1: t0 + dur, from: f.cur.slice() };
         if (a.to) { ev.to = pt(a.to).slice(); f.cur = ev.to.slice(); }
         if (a.show != null) { ev.show = !!a.show; f.vis = ev.show; }
+        ev.rFrom = f.curRot; if (a.turn != null) f.curRot = a.turn; ev.rTo = f.curRot;
         f.events.push(ev);
         return t0 + dur;
       }
@@ -343,6 +356,21 @@
       if (a.lights) {
         globals.push({ type: 'lights', t0, t1: t0 + 1.2, on: a.lights === 'on' });
         return t0 + 1.2;
+      }
+
+      // { sign: 'EA', who, dur, except }  gives a sign: F (fidelity), R (reverence), EA, FC, MM or G
+      // (grand). With dur it is held that long; otherwise until { sign: null, who }. who: 'ALL' is
+      // every officer in the Lodge (not the Tyler or a Candidate); ids not in this ceremony are skipped.
+      if (a.sign !== undefined) {
+        const ex = [].concat(a.except || []);
+        const ids = (a.who === 'ALL'
+          ? order.filter((id) => id !== 'TY' && actors[id].group !== 'candidate')
+          : [].concat(a.who).filter((id) => actors[id])).filter((id) => !ex.includes(id));
+        ids.forEach((id) => {
+          beat.actors.add(id);
+          actors[id].events.push({ type: 'sign', t0, t1: a.dur ? t0 + a.dur : null, sign: a.sign });
+        });
+        return t0 + (a.dur || 0.3);
       }
 
       if (a.focus) {
@@ -354,8 +382,9 @@
 
       // { escort: ['JD', 'C1'], to: 'SWnC', guideTo: 'SWnL', face: 'E', via, path, lane, wheel }
       // The Deacon and Candidate walk side by side (the Deacon on the Candidate's right) to the point
-      // between their two places, then wheel together into them and face as given. `wheel` can be
-      // 'clockwise' or 'anticlockwise'; otherwise they turn the shorter way.
+      // between their two places, then turn together into them, both facing the same way throughout
+      // (never spinning about each other). `wheel` can be 'clockwise' or 'anticlockwise'; otherwise
+      // they turn the shorter way.
       if (a.escort) {
         const [g, c] = a.escort;
         const cT = pt(a.to), gT = pt(a.guideTo);
@@ -363,25 +392,29 @@
         const gp = actor(g).pos, cp = actor(c).pos;
         let t = t0;
         const start = [(gp[0] + cp[0]) / 2, (gp[1] + cp[1]) / 2];
+        const width = a.width || Math.max(dist(cT, gT), 40);
         if (dist(start, ctr) > 1) {
           // Plan the centre line (squaring or direct if asked), always finishing exactly at the centre.
           const route = plan(start, [...(a.via || []).map(pt), ctr], a.path, a.lane || 'pair', a.dir).slice(1);
           if (dist(route[route.length - 1], ctr) > 0.5) route.push(ctr);
-          const width = Math.max(dist(cT, gT), 40);
-          // First wheel so that the Deacon is on the Candidate's right for the way they are setting off.
-          const first = route.find((p) => dist(p, start) > 5) || ctr;
-          const h0 = Math.atan2(first[1] - start[1], first[0] - start[0]);
-          const n = [-Math.sin(h0), Math.cos(h0)];
-          const half0 = Math.max(dist(gp, cp) / 2, 10);
-          const gNow = [gp[0] - start[0], gp[1] - start[1]];
-          const off = Math.acos(clamp((gNow[0] * n[0] + gNow[1] * n[1]) / (Math.hypot(...gNow) || 1), -1, 1));
-          if (off > 0.5) {
-            t = wheelInto([[g, [start[0] + n[0] * half0, start[1] + n[1] * half0]], [c, [start[0] - n[0] * half0, start[1] - n[1] * half0]]], start, t);
+          if (a.pivot === 'candidate') {
+            // End the walk with the Candidate exactly on his place (the Deacon on his right).
+            // The way they arrive: from the last point well back along the route.
+            const prev = [start, ...route.slice(0, -1)].reverse().find((p) => dist(p, ctr) > 30) || start;
+            // (Settle the arrival heading and end point together: each depends on the other.)
+            let end = ctr;
+            for (let k = 0; k < 4; k++) {
+              const ha = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
+              end = [cT[0] - Math.sin(ha) * width / 2, cT[1] + Math.cos(ha) * width / 2];
+            }
+            route[route.length - 1] = end;
           }
           t = procession({ procession: [[g, c]], route, width, speed: a.speed }, t);
         }
-        t = wheelInto([[g, gT], [c, cT]], ctr, t, a.wheel);
-        return Math.max(t, ...[g, c].map((id) => addFace(actor(id), t, headingFrom(actor(id).pos, a.face))));
+        // Then they turn together into their places: about the point between them, or (pivot:
+        // 'candidate') the Candidate turns on the spot while the Deacon steps back round him.
+        const fT = headingFrom(cT, a.face) ?? toDeg(Math.atan2(cT[0] - gT[0], gT[1] - cT[1]));
+        return turnPair(g, c, gT, cT, a.pivot === 'candidate' ? actor(c).pos.slice() : ctr, fT, t, a.wheel);
       }
 
       if (a.procession) return procession(a, t0);
@@ -432,8 +465,105 @@
       return t1;
     }
 
+    // A Deacon and Candidate turn together about O (the Candidate himself, or the point between
+    // them) into gQ and cQ, both turning to face `face` (degrees) as they go: they never face
+    // different ways or spin about each other. `sense` fixes the way round.
+    function turnPair(g, c, gQ, cQ, O, face, t0, sense) {
+      const G = actor(g), Cn = actor(c);
+      beat.actors.add(g); beat.actors.add(c);
+      const norm = (x) => { while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+      // The way round is set by the walker furthest from O.
+      const far = dist(G.pos, O) >= dist(Cn.pos, O) ? [G.pos, gQ] : [Cn.pos, cQ];
+      let d = norm(Math.atan2(far[1][1] - O[1], far[1][0] - O[0]) - Math.atan2(far[0][1] - O[1], far[0][0] - O[0]));
+      if (Math.abs(d) < 0.05) d = 0;
+      else if (sense === 'clockwise' && d < 0) d += 2 * Math.PI;
+      else if (sense === 'anticlockwise' && d > 0) d -= 2 * Math.PI;
+      const turn = (from) => { let x = face - from; while (x > 180) x -= 360; while (x < -180) x += 360; return x; };
+      const plans = [[G, gQ], [Cn, cQ]].map(([ac, Q]) => {
+        const P = ac.pos.slice(), r0 = dist(P, O), r1 = dist(Q, O);
+        const a0 = r0 < 2 ? Math.atan2(Q[1] - O[1], Q[0] - O[0]) : Math.atan2(P[1] - O[1], P[0] - O[0]);
+        // A walker standing (nearly) on O just turns on the spot.
+        const dd = r0 < 2 && r1 < 2 ? 0 : (r0 < 2 ? 0 : norm(Math.atan2(Q[1] - O[1], Q[0] - O[0]) - a0 - d) + d);
+        // Both turn from the Candidate's facing, so they never face different ways as they go.
+        return { ac, P, Q, r0, r1, a0, dd, f0: Cn.face, df: turn(Cn.face) };
+      });
+      const len = Math.max(...plans.map((p) => Math.abs(p.dd) * Math.max(p.r0, p.r1) + Math.abs(p.r1 - p.r0) + Math.abs(p.df) * 0.15));
+      if (len < 1) { plans.forEach((p) => { p.ac.pos = p.Q.slice(); p.ac.face = face; }); return t0; }
+      const t1 = t0 + Math.max(0.6, len / (speed * 0.6));
+      plans.forEach((p) => {
+        const at = (u) => {
+          const w = smooth(u), h = p.f0 + p.df * w;
+          if (p.r0 < 2 && p.r1 < 2) return { x: p.P[0] + (p.Q[0] - p.P[0]) * w, y: p.P[1] + (p.Q[1] - p.P[1]) * w, h };
+          const ang = p.a0 + p.dd * w, r = p.r0 + (p.r1 - p.r0) * w;
+          return { x: O[0] + Math.cos(ang) * r, y: O[1] + Math.sin(ang) * r, h };
+        };
+        const samples = [];
+        for (let k = 0; k <= 24; k++) { const q = at(k / 24); samples.push([q.x, q.y]); }
+        p.ac.events.push({ type: 'move', t0, t1, at, samples });
+        p.ac.pos = p.Q.slice(); p.ac.face = face;
+      });
+      return t1;
+    }
+
+    // Before a pair sets off it turns to face the way it is going, the Deacon ending on the
+    // Candidate's right. Normally the Candidate turns on the spot while his Deacon walks round him
+    // (e.g. leaving a Warden, where they stood facing him); if that would take the Deacon into
+    // someone, they turn about the point between them, or the Deacon turns on the spot instead.
+    function preWheel(g, c, toward, t) {
+      const gp = actor(g).pos, cp = actor(c).pos;
+      const start = [(gp[0] + cp[0]) / 2, (gp[1] + cp[1]) / 2];
+      if (!toward || dist(toward, start) < 5) return t;
+      const h0 = Math.atan2(toward[1] - start[1], toward[0] - start[0]);
+      const n = [-Math.sin(h0), Math.cos(h0)];
+      const w = Math.max(dist(gp, cp), 20);
+      const gNow = [gp[0] - cp[0], gp[1] - cp[1]];
+      const off = Math.acos(clamp((gNow[0] * n[0] + gNow[1] * n[1]) / (Math.hypot(...gNow) || 1), -1, 1));
+      const faceNow = Math.abs(((actor(c).face - toDeg(h0)) % 360 + 540) % 360 - 180);
+      if (off <= 0.5 && faceNow < 30) return t;
+      const mid = [(gp[0] + cp[0]) / 2, (gp[1] + cp[1]) / 2];
+      const options = [
+        { O: cp, gQ: [cp[0] + n[0] * w, cp[1] + n[1] * w], cQ: cp.slice() },
+        { O: mid, gQ: [mid[0] + n[0] * w / 2, mid[1] + n[1] * w / 2], cQ: [mid[0] - n[0] * w / 2, mid[1] - n[1] * w / 2] },
+        { O: gp, gQ: gp.slice(), cQ: [gp[0] - n[0] * w, gp[1] - n[1] * w] },
+      ];
+      // Clearance: the nearest any other officer comes to either walker's sweep (arc sampled).
+      const others = order.filter((id) => id !== g && id !== c).map((id) => actors[id].pos);
+      const sweep = (P, Q, O) => {
+        const r0 = dist(P, O), r1 = dist(Q, O);
+        if (r0 < 2 && r1 < 2) return [P];
+        const a0 = Math.atan2(P[1] - O[1], P[0] - O[0]);
+        let d = Math.atan2(Q[1] - O[1], Q[0] - O[0]) - a0;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        const pts = [];
+        for (let k = 0; k <= 12; k++) { const u = k / 12, r = r0 + (r1 - r0) * u; pts.push([O[0] + Math.cos(a0 + d * u) * r, O[1] + Math.sin(a0 + d * u) * r]); }
+        return pts;
+      };
+      options.forEach((o) => {
+        const pts = sweep(gp, o.gQ, o.O).concat(sweep(cp, o.cQ, o.O));
+        o.clear = Math.min(Infinity, ...others.map((q) => Math.min(...pts.map((p) => dist(p, q)))));
+      });
+      const pick = options.find((o) => o.clear >= 2 * (lodge.tokenRadius || 12) + 2)
+        || options.reduce((m, o) => (o.clear > m.clear ? o : m));
+      return turnPair(g, c, pick.gQ, pick.cQ, pick.O, toDeg(h0), t);
+    }
+
     function procession(a, t0) {
       const units = a.procession.map((u) => [].concat(u));
+      // The guide of a [guide, candidate] pair is escorting, so needs his wand.
+      units.forEach((u) => { if (u.length === 2) actor(u[0]).wandUse.push(t0 + 0.2); });
+      if (units[0].length === 2 && units.filter((u) => u.length > 1).length === 1) {
+        // A lone pair first turns to face the way it sets off. (Lines of several pairs are drawn up
+        // by the script already facing their way, and turning in a crowd would collide.)
+        const c0 = avg(units[0].map((id) => actor(id).pos));
+        const r0 = a.route ? a.route.map(pt)
+          : plan(c0, targetsOf(a), a.path, a.lane ?? (units.some((u) => u.length === 2) ? 'pair' : 'outer'), a.dir).slice(1);
+        // Aim for where the route really heads, not a short first step onto a lane.
+        const first = r0.find((p) => dist(p, c0) > 60) || r0[r0.length - 1];
+        let tw = t0;
+        tw = preWheel(units[0][0], units[0][1], first, t0);
+        t0 = tw;
+      }
       const half = (a.width || lodge.pairWidth || 2 * pv.tile) / 2;
       const centres = units.map((u) => avg(u.map((id) => actor(id).pos)));
       const route = a.route ? a.route.map(pt)
@@ -550,11 +680,31 @@
     order.forEach((id) => actors[id].events.sort((a, b) => a.t0 - b.t0));
     globals.sort((a, b) => a.t0 - b.t0);
 
-    function actorAt(ac, time) {
-      const st = { x: ac.home[0], y: ac.home[1], face: ac.face0, pose: 'stand', hold: ac.hold0, moving: false, target: null };
-      // An officer with `carries` (e.g. a Deacon's wand) has it in hand whenever he is away from his
-      // seat and holding nothing else, except in beats that say he isn't carrying it (`noWand`).
-      // An explicit hold of false means empty-handed.
+    // A Deacon's wand is a real object: it rests at his seat while he sits there. Each time he leaves
+    // his seat (a trip) he takes it with him if he will need it before he sits again (to escort a
+    // Candidate, raise it, or hand it to someone), and otherwise leaves it at his seat.
+    order.forEach((id) => {
+      const ac = actors[id];
+      if (!ac.carries) return;
+      let start = null;
+      const step = 0.1;
+      for (let tt = 0; tt <= t + step; tt += step) {
+        const s = actorAt(ac, tt, true);
+        const away = Math.hypot(s.x - ac.home[0], s.y - ac.home[1]) > 6;
+        if (away && start == null) start = tt;
+        if ((!away || tt > t) && start != null) {
+          const a0 = start - step, b0 = tt;
+          ac.trips.push({ a: a0, b: b0, wand: !!ac.alwaysCarries || ac.wandUse.some((u) => u >= a0 && u <= b0) });
+          start = null;
+        }
+      }
+    });
+
+    function actorAt(ac, time, bare) {
+      const st = { x: ac.home[0], y: ac.home[1], face: ac.face0, pose: 'stand', hold: ac.hold0, moving: false, target: null, sign: null };
+      // An officer with `carries` (a Deacon's wand) has it in hand on a trip from his seat on which he
+      // needs it (see above), unless holding something else; an explicit hold of false means
+      // empty-handed (he has handed it to someone). `bare` skips the wand (used to find the trips).
       for (const ev of ac.events) {
         if (ev.t0 > time) break;
         if (ev.type === 'move') {
@@ -568,26 +718,37 @@
           st.face = lerpAngle(st.face, ev.to, smooth(u));
         } else if (ev.type === 'pose') {
           if (ev.t1 && time > ev.t1) { st.pose = 'stand'; st.target = null; st.targetId = null; }
-          else { st.pose = ev.pose; st.target = ev.target; st.targetId = ev.targetId || null; st.poseSince = time - ev.t0; }
+          else { st.pose = ev.pose; st.target = ev.target; st.targetId = ev.targetId || null; st.poseSince = time - ev.t0; st.taps = ev.n || 1; }
           if (ev.pose === 'stand') st.target = null;
+        } else if (ev.type === 'sign') {
+          st.sign = ev.t1 != null && time >= ev.t1 ? null : ev.sign;
         } else if (ev.type === 'hold') {
           st.hold = ev.item;
         }
       }
-      if (ac.carries && st.hold == null && Math.hypot(st.x - ac.home[0], st.y - ac.home[1]) > 6
-        && !ac.noCarry.some(([a, b]) => time >= a && time < b)) st.hold = ac.carries;
+      if (ac.carries && !bare) {
+        const away = Math.hypot(st.x - ac.home[0], st.y - ac.home[1]) > 6;
+        const trip = away && ac.trips.find((p) => time >= p.a && time <= p.b);
+        const withHim = !!(trip && trip.wand);
+        // One thing per hand: the wand is carried in the right hand, so anything else he is given
+        // goes in his left (holdL).
+        if (withHim && st.hold == null) st.hold = ac.carries;
+        else if (withHim && st.hold && st.hold !== ac.carries) { st.holdL = st.hold; st.hold = ac.carries; }
+        st.wandAtSeat = !withHim; // drawn resting at his seat
+      }
       return st;
     }
 
     function furnitureAt(f, time) {
-      let x = f.c0[0], y = f.c0[1], o = f.hidden ? 0 : 1;
+      let x = f.c0[0], y = f.c0[1], o = f.hidden ? 0 : 1, rot = f.rot || 0;
       for (const ev of f.events) {
         if (ev.t0 > time) break;
         const u = smooth(clamp((time - ev.t0) / (ev.t1 - ev.t0), 0, 1));
         if (ev.to) { x = ev.from[0] + (ev.to[0] - ev.from[0]) * u; y = ev.from[1] + (ev.to[1] - ev.from[1]) * u; }
         if (ev.show != null) o = ev.show ? Math.max(o, u) : Math.min(o, 1 - u);
+        rot = ev.rFrom + (ev.rTo - ev.rFrom) * u;
       }
-      return { x: x - f.w / 2, y: y - f.h / 2, opacity: o };
+      return { x: x - f.w / 2, y: y - f.h / 2, cx: x, cy: y, rot, opacity: o };
     }
 
     function stateAt(time) {
@@ -613,6 +774,31 @@
       let b = beats[0];
       for (const x of beats) { if (x.t0 <= time + 1e-6) b = x; else break; }
       return b;
+    }
+
+    order.forEach((id) => {
+      const ac = actors[id];
+      ac.events = ac.events.map((ev, i) => [ev, i]).sort((x, y) => x[0].t0 - y[0].t0 || x[1] - y[1]).map(([ev]) => ev);
+    });
+
+    // The Tyler, when he is the only one outside the door, stands guard facing W (away from the
+    // door); as soon as anyone else is outside with him he turns back to face the door (E).
+    if (actors.TY && lodge.room) {
+      const TY = actors.TY, wall = lodge.room.x + lodge.room.w;
+      const others = order.filter((id) => id !== 'TY');
+      const alone = (time) => others.every((id) => actorAt(actors[id], time).x <= wall)
+        && !actorAt(TY, time).moving;
+      const turns = [];
+      let was = false;
+      for (let tt = 0; tt <= t + 0.05; tt += 0.1) {
+        const now = alone(tt);
+        if (now !== was) turns.push({ type: 'face', t0: tt, t1: tt + 0.5, to: now ? DIRS.W : DIRS.E });
+        was = now;
+      }
+      if (turns.length) {
+        TY.events = TY.events.concat(turns).map((ev, i) => [ev, i])
+          .sort((x, y) => x[0].t0 - y[0].t0 || x[1] - y[1]).map(([ev]) => ev);
+      }
     }
 
     return { title: ceremony.title, subtitle: ceremony.subtitle, places: ceremony.places || {}, chairs: ceremony.chairs || [], furniture, actors, order, steps, beats, duration: t, stateAt, beatAt };

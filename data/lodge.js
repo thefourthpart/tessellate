@@ -14,7 +14,8 @@ Tessellate.lodge = {
   // stool-width gap), and the walls leave the same 8-unit gap behind every row of seats.
   room: { x: 12, y: 10, w: 700, h: 460 },
   anteroom: { x: 712, y: 336, w: 200, h: 134 },
-  dais: { x: 12, y: 100, w: 68, h: 280 },
+  // Deep enough N and S for the Chaplain's seat (S of the IPM) to sit wholly on it.
+  dais: { x: 12, y: 68, w: 68, h: 344 },
   door: { hinge: [712, 376], length: 62, closed: 90, open: 172 },
   // The mosaic pavement fills the floor between the three Principal Officers' pedestals,
   // leaving just enough room for the kneeling stools: 25 x 13 squares,
@@ -64,7 +65,7 @@ Tessellate.lodge = {
     KWM: [100, 240],     // kneeling at the WM's pedestal
     NWM: [48, 318],      // North of the WM, on the dais
     door: [684, 406],    // just inside the lodge door
-    IGdoor: [684, 350],  // the IG at the door, clear of it as it opens
+    IGaside: [690, 448], // the IG holding the door open, stepped aside so others can pass
     TYaside: [800, 362], // the Tyler standing aside as the door opens
     doorway: [712, 407], // the door itself (where knocks are shown)
   },

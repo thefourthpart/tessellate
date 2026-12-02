@@ -61,8 +61,8 @@ Tick **Locations** under the plan to see them all.
 | `SD` | the SD's corner (same as `NE`) |
 | `KWM` | kneeling at the WM's pedestal |
 | `NWM` | North of the WM, on the dais |
-| `door` / `doorway` | just inside the door / the door itself |
-| `IGdoor`, `TYaside` | the IG at the door, clear of it as it opens; the Tyler standing aside |
+| `door` / `doorway` | just inside the door (where the IG stands at it) / the door itself |
+| `IGaside`, `TYaside` | the IG holding the door open, stepped aside to let others pass; the Tyler standing aside |
 | `home` | (in `to`) the moving officer's own seat |
 
 A ceremony can add its own places in a `places: { … }` block at the top of its file (the
@@ -115,8 +115,8 @@ checking by a DC or Preceptor**; cues describe movement only.
 Recurring pieces live in `data/ritual.js` so the degree files read like the stage directions:
 `R.report` (the alarm and colloquy at the door), `R.admit`, `R.prayer`, `R.retire`, `R.returnIn`,
 `R.line` (pairs squaring the lodge) and shorthand such as `mv`, `sq`, `dr`, `say`, `seq`, `beat`.
-Stations named in the ritual are places, e.g. `SWsC` (S of the SW's pedestal), `SWnC` (N of it),
-`JWc` (E side of the JW's pedestal), `WMc` (before the WM's pedestal), `NEc`, `SEc`.
+Stations named in the ritual are places, e.g. `SWsC` (before the SW, facing him), `SWnC` (N of it),
+`JWc` (before the JW, facing him), `WMc` (before the WM's pedestal), `NEc`, `SEc`.
 
 ### More actions
 
@@ -128,12 +128,14 @@ Stations named in the ritual are places, e.g. `SWsC` (S of the SW's pedestal), `
 | pose | `{ pose: 'lie', who: 'C1' }` | Lying down (as well as `kneel`, `raise`, `stand`). |
 | move | `{ move: 'C1', to: 'foot', backwards: true }` | Steps back along the path, still facing the way he came. |
 | hold | `{ hold: 'plumb', who: 'JW' }` | Items: `wand`, `gavel`, `poniard`, `sword`, `square`, `compasses`, `plumb`, `level`. |
+| sign | `{ sign: 'EA', who: 'JW' }`, `R.sign('ALL', 'R')`, `R.cut('JW')`, `R.salute('C1', 'EA', 'FC')` | Shows a sign as a tag at the bottom right of the token: `F` (fidelity), `R` (reverence), `EA`, `FC`, `MM`, `G` (grand or royal). Held until cut, or for `dur` seconds. `who: 'ALL'` is every officer in the Lodge (`except` leaves some out). A salute gives each sign in turn. |
 
 **Items carried.** Officers hold an item only while the ritual says so (`hold`). The Deacons have
-`carries: 'wand'`: the wand appears whenever they are away from their seats, which is when they are
-escorting a Candidate. For a beat where a Deacon is up for another reason (placing the kneeling stool,
-laying the sheet), mark it with `R.noWand(beat(...), 'SD')`. `{ hold: false }` means empty-handed (the
-JD giving his wand to the WM). Deacons square the lodge only when escorting a Candidate; otherwise
+`carries: 'wand'`, and the wand is a real object: it rests across a Deacon's chair while he sits
+there. Each time he gets up he takes it with him if he will need it before he sits down again (to
+escort a Candidate, raise it over him, or hand it to someone), and otherwise leaves it at his chair;
+he can only pick it up again there. This is worked out from the script, so nothing needs marking
+(`R.noWand` is no longer needed). `{ hold: false }` means empty-handed (the JD giving his wand to the WM). Deacons square the lodge only when escorting a Candidate; otherwise
 their moves are direct.
 
 **Escorting.** A Candidate never moves on his own except to come in through the door, to rise and
@@ -144,9 +146,13 @@ R.esc('JD', 'C1', 'SWnC', 'SWnL', 'E', { via: [[566, 226]], wheel: 'anticlockwis
 // { escort: ['JD', 'C1'], to: <Candidate's place>, guideTo: <Deacon's place>, face, via, path, lane, wheel }
 ```
 
-The pair first wheels so the Deacon is on the Candidate's right for the way they are setting off,
-walks side by side (squaring if `path: 'square'`), then wheels into their two places and faces as
-given. `TessellateApp.audit()` lists any Candidate move with nobody walking alongside him.
+Before setting off the pair turns to face the way they are going, the Candidate turning on the
+spot while his Deacon walks round behind him to his right (if that would take the Deacon into
+someone, they turn about the point between them, or the Deacon turns on the spot instead). They
+walk side by side (squaring if `path: 'square'`), then turn together into their two places and
+face as given. Whenever they turn, both face the same way: they never spin about each other. A lone
+pair leading a line (e.g. with the JD following) turns the same way; lines of several pairs are
+drawn up by the script already facing their way. `TessellateApp.audit()` lists any Candidate move with nobody walking alongside him.
 
 Processions take units of one, two or three abreast: `[['SD', 'C1'], 'JD']` is the SD conducting
 the Candidate with the JD following close behind.
