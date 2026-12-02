@@ -431,6 +431,41 @@
         return turnPair(g, c, gQ, cQ, O, f, t0, a.wheel);
       }
 
+      // { groupTurn: { C1: [x, y], JD: [x, y], ... }, about: [x, y], face, wheel }
+      // A whole group wheels together about a point into new places, like a line wheeling, all
+      // facing the same way throughout (turning from their common facing to `face`).
+      if (a.groupTurn) {
+        const O = pt(a.about);
+        const list = Object.entries(a.groupTurn).map(([id, q]) => [actor(id), pt(q)]);
+        list.forEach(([ac]) => beat.actors.add(ac.id));
+        const norm = (x) => { while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+        const f0 = list[0][0].face, f1 = headingFrom(O, a.face) ?? f0;
+        let df = f1 - f0; while (df > 180) df -= 360; while (df < -180) df += 360;
+        if (a.wheel === 'clockwise' && df < 0) df += 360;
+        if (a.wheel === 'anticlockwise' && df > 0) df -= 360;
+        const plans = list.map(([ac, Q]) => {
+          const P = ac.pos.slice();
+          const a0 = Math.atan2(P[1] - O[1], P[0] - O[0]);
+          // Everyone turns through the same angle as the facing does.
+          const dd = toRad(df) + norm(Math.atan2(Q[1] - O[1], Q[0] - O[0]) - a0 - toRad(df));
+          return { ac, P, Q, a0, dd, r0: dist(P, O), r1: dist(Q, O) };
+        });
+        const len = Math.max(...plans.map((p) => Math.abs(p.dd) * Math.max(p.r0, p.r1) + Math.abs(p.r1 - p.r0)));
+        const t1 = t0 + Math.max(0.6, len / (speed * 0.6));
+        plans.forEach((p) => {
+          const at = (u) => {
+            const w = smooth(u), ang = p.a0 + p.dd * w, r = p.r0 + (p.r1 - p.r0) * w;
+            return { x: O[0] + Math.cos(ang) * r, y: O[1] + Math.sin(ang) * r, h: f0 + df * w };
+          };
+          const samples = [];
+          for (let k = 0; k <= 24; k++) { const q = at(k / 24); samples.push([q.x, q.y]); }
+          p.ac.events.push({ type: 'move', t0, t1, at, samples });
+          p.ac.pos = p.Q.slice(); p.ac.face = f1;
+          if (p.ac.carries) p.ac.wandUse.push(t0 + 0.1);
+        });
+        return t1;
+      }
+
       if (a.procession) return procession(a, t0);
 
       throw new Error('Unknown action: ' + JSON.stringify(a));

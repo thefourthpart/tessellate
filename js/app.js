@@ -227,6 +227,7 @@
   // ---------- Per-frame rendering ----------
   function render() {
     const S = C.stateAt(t);
+    if (plan.on) planApply(S);
 
     // Door leaf.
     const d = lodge.door;
@@ -663,6 +664,7 @@
     { id: 'third', label: 'Third Degree', degree: true },
     { id: 'installation', label: 'Installation' },
     { id: 'closing', label: 'Closing' },
+    { id: 'planning', label: 'Planning' },
   ];
   // multiple2: a second take on the multiple-candidate ceremony, offered only where one is scripted.
   const CANDIDATES = { single: 'Single candidate', multiple: 'Multiple candidates', multiple2: 'Multiple candidates (2)' };
@@ -673,6 +675,9 @@
     choice = Object.assign({}, choice, next);
     const def = CEREMONIES.find((c) => c.id === choice.ceremony) || CEREMONIES[0];
     $('ceremony').value = def.id;
+    plan.on = def.id === 'planning';
+    document.body.classList.toggle('planning', plan.on);
+    $('planTools').hidden = !plan.on;
     const seg = $('candidates');
     seg.hidden = !def.degree;
     seg.querySelectorAll('button').forEach((b) => {
@@ -682,6 +687,14 @@
         && !T.ceremonies.some((c) => c.ceremony === def.id && c.candidates === b.dataset.value);
     });
     if (def.degree && seg.querySelector(`button[data-value="${choice.candidates}"]`).hidden) return choose({ candidates: 'multiple' });
+    if (plan.on) {
+      history.replaceState(null, '', '#planning');
+      $('stageEmpty').hidden = true;
+      setPlaying(false);
+      load(planCeremony());
+      planDraw();
+      return;
+    }
     const script = T.ceremonies.find((c) => c.ceremony === def.id && (!def.degree || c.candidates === choice.candidates));
     const sub = def.degree ? CANDIDATES[choice.candidates] : '';
     history.replaceState(null, '', '#' + def.id + (def.degree ? '-' + choice.candidates : ''));
@@ -695,7 +708,210 @@
     });
   }
 
+  // ---------- Planning ----------
+  // Every officer and four Candidates, free to drag, turn and draw paths between, to work out new
+  // floorwork. The plan (positions and lines) is kept in this browser and can be copied out as JSON.
+  const PLAN_KEY = 'tessellate-plan';
+  const plan = Object.assign({ on: false, mode: 'move', pos: {}, lines: [], current: null },
+    (() => { try { return JSON.parse(localStorage.getItem(PLAN_KEY)) || {}; } catch (e) { return {}; } })(), { on: false, current: null });
+  const planSave = () => localStorage.setItem(PLAN_KEY, JSON.stringify({ pos: plan.pos, lines: plan.lines }));
+
+  function planCeremony() {
+    const RR = T.ritual;
+    return {
+      id: 'planning', title: 'Planning', subtitle: 'Free placement · all officers and four Candidates', candidates: 'multiple',
+      places: RR.places, officers: RR.officers({ candidates: RR.candidates(4) }),
+      steps: [{ title: 'Planning', beats: [{ text: 'Drag the officers and Candidates into place and draw their paths' }] }],
+    };
+  }
+
+  // Put everyone where the plan has them (standing, facing as set); Deacons away from their
+  // seats have their wands.
+  function planApply(S) {
+    Object.entries(plan.pos).forEach(([id, p]) => {
+      const s = S.actors[id];
+      if (!s) return;
+      s.x = p[0]; s.y = p[1]; s.face = p[2];
+      s.pose = 'stand'; s.moving = false; s.sign = null; s.holdL = null;
+      const a = C.actors[id];
+      if (a.carries) {
+        const away = Math.hypot(p[0] - a.home[0], p[1] - a.home[1]) > 6;
+        s.hold = away ? a.carries : null;
+        s.wandAtSeat = !away;
+      }
+    });
+  }
+
+  const svgPoint = (e) => {
+    const p = svg.createSVGPoint();
+    p.x = e.clientX; p.y = e.clientY;
+    const q = p.matrixTransform(svg.getScreenCTM().inverse());
+    const snap = $('planSnap').checked ? 10 : 1;
+    return [Math.round(q.x / snap) * snap, Math.round(q.y / snap) * snap];
+  };
+
+  // The drawn lines sit above the floor and routes, beneath the officers.
+  function planDraw() {
+    if (!plan.on) return;
+    if (!layers.plan || !layers.plan.isConnected) {
+      layers.plan = el('g', { class: 'plan-lines' });
+      svg.insertBefore(layers.plan, layers.actors);
+    }
+    layers.plan.textContent = '';
+    const draw = (pts, cls) => {
+      if (!pts.length) return;
+      el('polyline', { class: cls, points: pts.map((p) => p.join(',')).join(' ') }, layers.plan);
+      pts.forEach((p, i) => (i === 0 || i === pts.length - 1) && el('circle', { cx: p[0], cy: p[1], r: i ? 4.5 : 3 }, layers.plan));
+    };
+    plan.lines.forEach((l) => draw(l, ''));
+    if (plan.current) draw(plan.current.concat(plan.hover ? [plan.hover] : []), 'current');
+  }
+
+  function planSetMode(mode) {
+    plan.mode = mode;
+    plan.current = null; plan.hover = null;
+    document.body.classList.toggle('plan-draw', mode === 'draw');
+    document.querySelectorAll('.plan-mode button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
+    planDraw();
+  }
+
+  function planFinishLine() {
+    if (plan.current) {
+      // (A double-click also lands two clicks on the last point: drop the repeats.)
+      const pts = plan.current.filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+      if (pts.length > 1) plan.lines.push(pts);
+    }
+    plan.current = null; plan.hover = null;
+    planSave(); planDraw();
+  }
+
+  function planTurn(id, by) {
+    const s = C.stateAt(t).actors[id];
+    const p = plan.pos[id] || [s.x, s.y, s.face];
+    plan.pos[id] = [p[0], p[1], Math.round(((p[2] + by) % 360 + 360) % 360)];
+    planSave(); render();
+  }
+
+  function planFromBeat(value) {
+    if (!value) return;
+    const [cid, bi] = value.split('|');
+    const K = T.compile(T.ceremonies.find((c) => c.id === cid), lodge);
+    const S = K.stateAt(K.beats[+bi].t1);
+    plan.pos = {};
+    K.order.forEach((id) => {
+      const to = id === 'C' ? 'C1' : id;
+      if (!C.actors[to]) return;
+      const s = S.actors[id];
+      plan.pos[to] = [Math.round(s.x), Math.round(s.y), Math.round(((s.face % 360) + 360) % 360)];
+    });
+    planSave(); render();
+  }
+
+  function planExport() {
+    // Facing as a compass point (W is 0°, N 90°, E 180°, S 270° on this plan).
+    const dir = (f) => ['W', 'NW', 'N', 'NE', 'E', 'SE', 'S', 'SW'][Math.round((((f % 360) + 360) % 360) / 45) % 8];
+    const positions = {};
+    C.order.forEach((id) => {
+      const s = C.stateAt(t).actors[id];
+      const p = plan.pos[id] || [Math.round(s.x), Math.round(s.y), Math.round(s.face)];
+      positions[id] = [p[0], p[1], dir(p[2])];
+    });
+    const text = JSON.stringify({ positions, lines: plan.lines }, null, 0)
+      .replace(/"positions":\{/, '"positions":{\n  ').replace(/\],"/g, '],\n  "').replace(/"lines":/, '\n"lines":');
+    $('planOut').hidden = false;
+    $('planOut').value = text;
+    $('planOut').select();
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
+      () => { $('planCopy').textContent = 'Copied ✓'; setTimeout(() => ($('planCopy').textContent = 'Copy plan'), 1600); },
+      () => { document.execCommand && document.execCommand('copy'); });
+  }
+
+  function planInit() {
+    document.querySelectorAll('.plan-mode button').forEach((b) => b.addEventListener('click', () => planSetMode(b.dataset.mode)));
+    $('planFinish').addEventListener('click', planFinishLine);
+    $('planUndo').addEventListener('click', () => { if (plan.current) plan.current = null; else plan.lines.pop(); planSave(); planDraw(); });
+    $('planClearLines').addEventListener('click', () => { plan.lines = []; plan.current = null; planSave(); planDraw(); });
+    $('planReset').addEventListener('click', () => { plan.pos = {}; planSave(); render(); });
+    $('planCopy').addEventListener('click', planExport);
+    $('planFrom').addEventListener('change', (e) => { planFromBeat(e.target.value); e.target.value = ''; });
+    // Beats to start from: the First Degree multiple-candidate versions, each at the end of the beat.
+    ['first-multiple2', 'first-multiple', 'first-single'].forEach((cid) => {
+      const c = (T.ceremonies || []).find((x) => x.id === cid);
+      if (!c) return;
+      const K = T.compile(c, lodge);
+      const og = document.createElement('optgroup');
+      og.label = `${c.title} · ${c.subtitle}`;
+      K.beats.forEach((b) => {
+        const o = document.createElement('option');
+        o.value = `${cid}|${b.index}`;
+        o.textContent = `${b.step + 1}.${b.index + 1} ${b.text}`.slice(0, 110);
+        og.appendChild(o);
+      });
+      $('planFrom').appendChild(og);
+    });
+
+    let drag = null;
+    let overId = null;
+    svg.addEventListener('pointerdown', (e) => {
+      if (!plan.on) return;
+      const g = e.target.closest && e.target.closest('.actor');
+      if (plan.mode === 'move') {
+        if (!g) return;
+        const id = g.dataset.id;
+        const p = svgPoint(e);
+        const s = C.stateAt(t).actors[id];
+        const cur = plan.pos[id] || [s.x, s.y, s.face];
+        drag = { id, dx: cur[0] - p[0], dy: cur[1] - p[1], face: cur[2] };
+        svg.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      } else {
+        if (e.button === 2) return; // right-click finishes (see contextmenu)
+        const p = svgPoint(e);
+        // A second click quickly on the same spot finishes the line (a double-click).
+        const last = plan.current && plan.current[plan.current.length - 1];
+        const now = performance.now();
+        if (last && now - (plan.lastClick || 0) < 450 && Math.hypot(p[0] - last[0], p[1] - last[1]) < 8) {
+          plan.lastClick = 0;
+          planFinishLine();
+          return;
+        }
+        plan.lastClick = now;
+        plan.current = (plan.current || []).concat([p]);
+        planDraw();
+      }
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!plan.on) return;
+      const g = e.target.closest && e.target.closest('.actor');
+      overId = g ? g.dataset.id : null;
+      if (drag) {
+        const p = svgPoint(e);
+        plan.pos[drag.id] = [p[0] + drag.dx, p[1] + drag.dy, drag.face];
+        render();
+      } else if (plan.mode === 'draw' && plan.current) {
+        plan.hover = svgPoint(e);
+        planDraw();
+      }
+    });
+    svg.addEventListener('pointerup', () => { if (drag) { drag = null; planSave(); } });
+    svg.addEventListener('contextmenu', (e) => { if (plan.on && plan.mode === 'draw') { e.preventDefault(); planFinishLine(); } });
+    svg.addEventListener('wheel', (e) => {
+      if (!plan.on || plan.mode !== 'move') return;
+      const g = e.target.closest && e.target.closest('.actor');
+      if (!g) return;
+      e.preventDefault();
+      planTurn(g.dataset.id, e.deltaY > 0 ? 45 : -45);
+    }, { passive: false });
+    document.addEventListener('keydown', (e) => {
+      if (!plan.on) return;
+      if (e.key === 'Escape') { plan.current = null; plan.hover = null; planDraw(); }
+      else if (e.key === 'Enter') planFinishLine();
+      else if ((e.key === 'q' || e.key === 'e') && overId) planTurn(overId, e.key === 'e' ? 45 : -45);
+    });
+  }
+
   function init() {
+    planInit();
     const pick = $('ceremony');
     CEREMONIES.forEach((c) => {
       const o = document.createElement('option');

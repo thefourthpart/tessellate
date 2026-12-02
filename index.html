@@ -71,6 +71,27 @@
         <div class="time" id="time">0:00</div>
       </div>
 
+      <!-- Planning: free placement of every officer and Candidate, and lines drawn on the plan. -->
+      <div class="plan-tools" id="planTools" hidden>
+        <div class="plan-row">
+          <div class="plan-mode" role="radiogroup" aria-label="Planning tool">
+            <button type="button" role="radio" data-mode="move" aria-checked="true">Move</button>
+            <button type="button" role="radio" data-mode="draw" aria-checked="false">Draw</button>
+          </div>
+          <label class="opt check"><input type="checkbox" id="planSnap" checked> Snap to half-squares</label>
+          <button type="button" class="plan-btn" id="planFinish">Finish line</button>
+          <button type="button" class="plan-btn" id="planUndo">Undo line</button>
+          <button type="button" class="plan-btn" id="planClearLines">Clear lines</button>
+          <button type="button" class="plan-btn" id="planReset">Back to seats</button>
+        </div>
+        <div class="plan-row">
+          <label class="opt">Start from <select id="planFrom"><option value="">Choose a beat…</option></select></label>
+          <button type="button" class="plan-btn primary" id="planCopy">Copy plan</button>
+        </div>
+        <p class="plan-help">Move: drag a token; scroll the mouse wheel over it (or press Q / E while it's under the pointer) to turn it. Draw: click to add points; finish a line with a double-click, right-click, Enter or Finish line, then click again to start a new one (Esc abandons the line you're drawing). Your plan is kept in this browser.</p>
+        <textarea id="planOut" readonly hidden></textarea>
+      </div>
+
       <div class="options">
         <label class="opt">Speed
           <select id="speed">
