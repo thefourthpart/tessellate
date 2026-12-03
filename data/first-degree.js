@@ -336,12 +336,13 @@ window.Tessellate = window.Tessellate || {};
     ],
   });
 
-  // ======================= Multiple candidates, second version =======================
+  // ======================= Multiple candidates (the version offered) =======================
   // Built from the single-candidate ceremony: the same report at the door, admission and prayer,
   // changed only where there are several Candidates (each brought in to stand beside his Deacon, the
   // AD1 and AD2 conducting the second and third, and the line taken round together). Where the
   // Candidates go after that follows the first multiple version.
-  const M1 = Tessellate.ceremonies.find((c) => c.id === 'first-multiple');
+  // (The first version is no longer offered: it stays only as the base this one is built from.)
+  const M1 = Tessellate.ceremonies.splice(Tessellate.ceremonies.findIndex((c) => c.id === 'first-multiple'), 1)[0];
   // The Deacons wait in a column from the NW point going S, facing N, each to collect his Candidate.
   const COLUMN = { JD: [592, 350], AD1: [592, 304], AD2: [592, 258], SD: [592, 212] };
   // Each Candidate's place in the line in the West, facing E, his Deacon close behind him.
@@ -676,8 +677,8 @@ window.Tessellate = window.Tessellate || {};
   });
 
   Tessellate.ceremonies.push({
-    id: 'first-multiple2', ceremony: 'first', candidates: 'multiple2',
-    title: 'Initiation', subtitle: 'Multiple candidates (2) · First Degree',
+    id: 'first-multiple', ceremony: 'first', candidates: 'multiple',
+    title: 'Initiation', subtitle: 'Multiple candidates · First Degree',
     source: 'Emulation working, adapted for four candidates',
     places: M1.places,
     officers: R.officers({ candidates: R.candidates(4) }),

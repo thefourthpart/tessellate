@@ -533,8 +533,10 @@
   }
 
   function buildLegend() {
-    const lg = $('legend');
+    const lg = $('legendPeople');
+    const tools = $('legendTools');
     lg.textContent = '';
+    tools.textContent = '';
     Object.keys(GROUP_LABEL).forEach((grp) => {
       const sample = C.order.find((id) => C.actors[id].group === grp);
       if (!sample) return;
@@ -551,8 +553,16 @@
       item.className = 'item';
       item.innerHTML = `<svg viewBox="0 0 16 16" style="color:#0b1f44"><use href="#i-${k}"/></svg><span></span>`;
       item.lastChild.textContent = ITEM_LABEL[k];
-      lg.appendChild(item);
+      tools.appendChild(item);
     });
+  }
+
+  // Marks the beat text when it runs past its two lines, so a tap can show the rest.
+  function markCaptionMore() {
+    const cb = $('captionBeat');
+    if (cb.classList.contains('open')) return;
+    cb.classList.toggle('more', cb.scrollHeight > cb.clientHeight + 1);
+    cb.title = cb.classList.contains('more') ? 'Show the whole description' : '';
   }
 
   function updateBeat() {
@@ -561,7 +571,10 @@
     shownBeat = b.index;
     const step = C.steps[b.step];
     $('captionStep').textContent = `Step ${b.step + 1} of ${C.steps.length} · ${step.title}`;
-    $('captionBeat').textContent = b.text;
+    const cb = $('captionBeat');
+    cb.textContent = b.text;
+    cb.classList.remove('open');
+    markCaptionMore();
     C.steps.forEach((s) => s.el.classList.toggle('active', s === step));
     C.beats.forEach((x) => {
       x.el.classList.toggle('current', x === b);
@@ -666,14 +679,40 @@
     { id: 'closing', label: 'Closing' },
     { id: 'planning', label: 'Planning' },
   ];
-  // multiple2: a second take on the multiple-candidate ceremony, offered only where one is scripted.
-  const CANDIDATES = { single: 'Single candidate', multiple: 'Multiple candidates', multiple2: 'Multiple candidates (2)' };
+  const CANDIDATES = { single: 'Single candidate', multiple: 'Multiple candidates' };
   // Default: the first ceremony in the picker, and the first candidate option (Single).
   let choice = { ceremony: CEREMONIES[0].id, candidates: Object.keys(CANDIDATES)[0] };
 
+  // Which ceremonies are offered, set in the admin pop-out and kept in this browser. Each degree is
+  // offered for single and multiple candidates separately ('first-single'); the rest by their id.
+  const AVAIL_KEY = 'tessellate-available';
+  const AVAIL_DEFAULT = ['first-single', 'first-multiple'];
+  let available = (() => { try { return JSON.parse(localStorage.getItem(AVAIL_KEY)) || AVAIL_DEFAULT; } catch (e) { return AVAIL_DEFAULT; } })();
+  const isOn = (key) => available.includes(key);
+  const offered = (def) => (def.degree ? Object.keys(CANDIDATES).some((c) => isOn(def.id + '-' + c)) : isOn(def.id));
+  function fillPicker() {
+    const pick = $('ceremony');
+    pick.textContent = '';
+    CEREMONIES.filter(offered).forEach((c) => {
+      const o = document.createElement('option');
+      o.value = c.id;
+      o.textContent = c.label;
+      pick.appendChild(o);
+    });
+  }
+
   function choose(next) {
     choice = Object.assign({}, choice, next);
-    const def = CEREMONIES.find((c) => c.id === choice.ceremony) || CEREMONIES[0];
+    let def = CEREMONIES.find((c) => c.id === choice.ceremony) || CEREMONIES[0];
+    // Only what the admin has made available (anything else goes to the first that is).
+    if (!offered(def)) {
+      const first = CEREMONIES.find(offered);
+      if (first && first !== def) return choose({ ceremony: first.id });
+    }
+    if (def.degree && !isOn(def.id + '-' + choice.candidates)) {
+      const other = Object.keys(CANDIDATES).find((c) => isOn(def.id + '-' + c));
+      if (other) return choose({ candidates: other });
+    }
     $('ceremony').value = def.id;
     plan.on = def.id === 'planning';
     document.body.classList.toggle('planning', plan.on);
@@ -682,11 +721,8 @@
     seg.hidden = !def.degree;
     seg.querySelectorAll('button').forEach((b) => {
       b.setAttribute('aria-checked', String(b.dataset.value === choice.candidates));
-      // Single and Multiple are always offered for a degree; other versions only where scripted.
-      b.hidden = !['single', 'multiple'].includes(b.dataset.value)
-        && !T.ceremonies.some((c) => c.ceremony === def.id && c.candidates === b.dataset.value);
+      b.hidden = !isOn(def.id + '-' + b.dataset.value);
     });
-    if (def.degree && seg.querySelector(`button[data-value="${choice.candidates}"]`).hidden) return choose({ candidates: 'multiple' });
     if (plan.on) {
       history.replaceState(null, '', '#planning');
       $('stageEmpty').hidden = true;
@@ -834,8 +870,8 @@
     $('planReset').addEventListener('click', () => { plan.pos = {}; planSave(); render(); });
     $('planCopy').addEventListener('click', planExport);
     $('planFrom').addEventListener('change', (e) => { planFromBeat(e.target.value); e.target.value = ''; });
-    // Beats to start from: the First Degree multiple-candidate versions, each at the end of the beat.
-    ['first-multiple2', 'first-multiple', 'first-single'].forEach((cid) => {
+    // Beats to start from: the First Degree ceremonies, each at the end of the beat.
+    ['first-multiple', 'first-single'].forEach((cid) => {
       const c = (T.ceremonies || []).find((x) => x.id === cid);
       if (!c) return;
       const K = T.compile(c, lodge);
@@ -910,15 +946,66 @@
     });
   }
 
+  // ---------- Admin ----------
+  // Opened by clicking the name, top left. The password only keeps the settings out of casual reach:
+  // it is checked here in the page, so it is no protection against anyone who reads the source.
+  const ADMIN_PASSWORD = 'mosaic';
+  function adminInit() {
+    const dlg = $('admin');
+    const unlocked = () => sessionStorage.getItem('tessellate-admin') === 'yes';
+    const show = () => {
+      $('adminLock').hidden = unlocked();
+      $('adminBody').hidden = !unlocked();
+      $('adminError').hidden = true;
+      $('adminPass').value = '';
+      dlg.showModal();
+      (unlocked() ? dlg.querySelector('.admin-body input') : $('adminPass')).focus();
+    };
+    $('brand').addEventListener('click', show);
+    $('adminLock').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if ($('adminPass').value !== ADMIN_PASSWORD) { $('adminError').hidden = false; $('adminPass').select(); return; }
+      sessionStorage.setItem('tessellate-admin', 'yes');
+      show();
+    });
+    dlg.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+    // One tick box per ceremony; for each degree, one each for single and multiple candidates.
+    const list = $('adminCeremonies');
+    const box = (key, label, indent) => {
+      const l = document.createElement('label');
+      l.className = 'admin-check' + (indent ? ' indent' : '');
+      l.innerHTML = '<input type="checkbox"><span></span>';
+      l.lastChild.textContent = label;
+      const cb = l.firstChild;
+      cb.checked = isOn(key);
+      cb.addEventListener('change', () => {
+        const next = cb.checked ? [...available, key] : available.filter((k) => k !== key);
+        // At least one ceremony must stay available.
+        if (!next.length) { cb.checked = true; return; }
+        available = next;
+        localStorage.setItem(AVAIL_KEY, JSON.stringify(available));
+        fillPicker();
+        choose({});
+      });
+      list.appendChild(l);
+    };
+    CEREMONIES.forEach((c) => {
+      if (!c.degree) return box(c.id, c.label);
+      const g = document.createElement('div');
+      g.className = 'admin-group';
+      g.textContent = c.label;
+      list.appendChild(g);
+      Object.keys(CANDIDATES).forEach((k) => box(c.id + '-' + k, k === 'single' ? 'Single' : 'Multiple', true));
+    });
+  }
+
   function init() {
     planInit();
     const pick = $('ceremony');
-    CEREMONIES.forEach((c) => {
-      const o = document.createElement('option');
-      o.value = c.id;
-      o.textContent = c.label;
-      pick.appendChild(o);
-    });
+    fillPicker();
+    adminInit();
     pick.addEventListener('change', () => choose({ ceremony: pick.value }));
     $('candidates').querySelectorAll('button').forEach((b) =>
       b.addEventListener('click', () => choose({ candidates: b.dataset.value })));
@@ -930,7 +1017,12 @@
     $('scrub').addEventListener('input', (e) => { setPlaying(false); seek(+e.target.value); });
     $('speed').addEventListener('change', (e) => (rate = +e.target.value));
     $('optRoutes').addEventListener('change', () => { shownBeat = -1; render(); });
-    const showPlaces = () => svg.classList.toggle('show-places', $('optPlaces').checked);
+    // Locations (in the admin pop-out), kept in this browser.
+    $('optPlaces').checked = localStorage.getItem('tessellate-locations') === 'on';
+    const showPlaces = () => {
+      svg.classList.toggle('show-places', $('optPlaces').checked);
+      localStorage.setItem('tessellate-locations', $('optPlaces').checked ? 'on' : 'off');
+    };
     $('optPlaces').addEventListener('change', showPlaces); showPlaces();
     $('follow').addEventListener('change', (e) => {
       follow = e.target.value;
@@ -939,6 +1031,20 @@
       shownBeat = -1;
       render();
     });
+
+    // The beat text: two lines, with a tap showing the rest over the top of the floor.
+    $('captionBeat').addEventListener('click', (e) => {
+      const cb = e.currentTarget;
+      if (cb.classList.contains('more')) cb.classList.toggle('open');
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#captionBeat')) $('captionBeat').classList.remove('open');
+    });
+    window.addEventListener('resize', markCaptionMore);
+    // The Key: collapsible, remembered between visits.
+    const lbox = $('legendBox');
+    lbox.open = localStorage.getItem('tessellate-key') !== 'closed';
+    lbox.addEventListener('toggle', () => localStorage.setItem('tessellate-key', lbox.open ? 'open' : 'closed'));
 
     document.addEventListener('keydown', (e) => {
       if (e.target.matches('select, input[type=text]')) return;

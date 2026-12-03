@@ -59,14 +59,32 @@ body {
   border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 14px;
 }
 .ceremony-picker option { color: var(--ink); }
-.topbar-note {
-  margin-left: auto; font-size: 12px; color: rgba(255,255,255,.7);
-  border: 1px solid rgba(226,201,139,.45); border-radius: 999px; padding: 4px 10px;
+.brand { cursor: pointer; user-select: none; }
+
+/* ---------- Admin (opened from the name, top left) ---------- */
+.admin {
+  border: 1px solid #d8cfb8; border-top: 3px solid var(--gold); border-radius: var(--radius);
+  padding: 18px 22px; width: min(380px, 92vw); color: var(--ink); background: #fff;
+  box-shadow: 0 12px 40px rgba(7,22,48,.3);
 }
+.admin::backdrop { background: rgba(7,22,48,.45); }
+.admin h2 { font-family: var(--serif); font-size: 24px; color: var(--navy-900); margin: 0 0 12px; }
+.admin-field { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.admin-field input { font: inherit; font-size: 15px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.admin-error { color: var(--maroon); font-size: 13px; margin-top: 8px; }
+.admin-error[hidden], .admin-body[hidden], .admin-lock[hidden] { display: none; }
+.admin-sub { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 14px 0 6px; }
+.admin-list { display: grid; gap: 4px; }
+.admin-group { font-size: 13px; color: var(--ink-3); margin-top: 4px; }
+.admin-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.admin-check.indent { padding-left: 16px; }
+.admin-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.admin-btn { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+.admin-btn.primary { background: var(--navy-900); border-color: var(--navy-900); color: #fff; }
 
 /* ---------- Layout ---------- */
 .layout {
-  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px;
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 600px); gap: 18px;
   padding: 18px; height: calc(100% - 60px);
 }
 .stage-card, .panel {
@@ -79,15 +97,28 @@ body {
 .caption {
   padding: 14px 20px 12px; border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, #fff, #fbf9f4);
-  min-height: 74px;
+  position: relative; z-index: 5;
 }
 .caption-step {
   font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold);
   font-weight: 600;
 }
+.caption-beat-box {
+  /* Always two lines high, so the floor never moves; longer text is cut off (tap to see it all). */
+  position: relative; height: 2.4em; margin-top: 3px;
+  font-family: var(--serif); font-size: 24px; line-height: 1.2;
+}
 .caption-beat {
-  font-family: var(--serif); font-size: 24px; font-weight: 600; color: var(--navy-900);
-  line-height: 1.2; margin-top: 3px;
+  position: absolute; left: 0; right: 0; top: 0;
+  font-weight: 600; color: var(--navy-900);
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.caption-beat.more { cursor: pointer; }
+.caption-beat.more:hover { color: var(--navy-700, #1d3a6e); }
+.caption-beat.open {
+  display: block; -webkit-line-clamp: unset; overflow: visible;
+  margin: 0 -20px; padding: 0 20px 12px; background: #fbf9f4;
+  border-bottom: 1px solid var(--line); box-shadow: 0 10px 18px rgba(11,31,68,.16);
 }
 
 /* ---------- Stage ---------- */
@@ -277,7 +308,10 @@ body {
 }
 
 .legend { border-top: 1px solid var(--line); padding: 10px 16px 14px; background: #fbf9f4; }
-.legend-title { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 6px; }
+.legend-title { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); cursor: pointer; user-select: none; }
+.legend[open] .legend-title { margin-bottom: 6px; }
+.legend-sub { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 8px 0 4px; }
+.legend-sub:first-of-type { margin-top: 2px; }
 .legend-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; font-size: 12px; color: var(--ink-2); }
 .legend-grid .item { display: flex; align-items: center; gap: 7px; }
 .legend-grid svg { width: 20px; height: 20px; flex: none; }
@@ -287,11 +321,10 @@ body {
   .layout { grid-template-columns: 1fr; height: auto; }
   .stage-wrap { min-height: 52vw; }
   .panel { max-height: none; }
-  .topbar-note { display: none; }
 }
 @media (max-width: 640px) {
   .layout { padding: 8px; gap: 8px; }
-  .caption-beat { font-size: 19px; }
+  .caption-beat-box { font-size: 19px; }
   .transport { gap: 8px; padding: 8px 10px; }
   .time { display: none; }
   .brand-sub { display: none; }
