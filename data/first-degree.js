@@ -406,6 +406,8 @@ window.Tessellate = window.Tessellate || {};
   const ASSIST = { WM: 'C1', PM: 'C2', CH: 'C3', IPM: 'C4' };
   // For the secrets the WM stands well out in front of the line (about four squares), midway between the second and
   // third Candidates; the SD at the fourth's left (E) side, where he stays for the JW.
+  // The WM leaves his chair by the S side, passing between the S kneeling stool and the IPM.
+  const WM_OUT = [[40, 166], [112, 166]];
   const WM_SIGN = [(SNAKE_END.C2[0] + SNAKE_END.C3[0]) / 2, SNAKE_END.C2[1] - 88];
   const SD_LEFT = [SNAKE_END.C4[0] - 46, SNAKE_END.C4[1]];
   const gripBeats = () => [
@@ -414,7 +416,7 @@ window.Tessellate = window.Tessellate || {};
         toRow([[(PED_X + PED_BEHIND) / 2, 152], [550, 152], [550, 351], [150, 351], [150, 262]]),
         mv('SD', SD_LEFT, 'S', { via: [[SD_LEFT[0], SNAKE_END.SD[1]]] }))),
     beat("The WM leaves his pedestal and stands some four squares in front of the line, midway between the second and third Candidates; he explains the dangers and shows the sign, which the Candidates give",
-      seq(mv('WM', WM_SIGN, 'N', { via: [[40, WM_SIGN[1]]] }), say('WM', 'Explains the dangers', 'C1', 2.4),
+      seq(mv('WM', WM_SIGN, 'N', { via: WM_OUT }), say('WM', 'Explains the dangers', 'C1', 2.4),
         R.sign(['WM', ...CANDS], 'EA', 2))),
     beat('The PM, the Chaplain and the IPM come out to stand before the second, third and fourth Candidates; with the WM they communicate the grip and token to each Candidate',
       seq(mv('WM', FRONT('C1'), 'N'), [mv('PM', FRONT('C2'), 'N'), { delay: 1.2, ...mv('IPM', FRONT('C4'), 'N') },
@@ -461,10 +463,10 @@ window.Tessellate = window.Tessellate || {};
       seq([mv('JD', PRESENT.JD, 'E', { via: [[PRESENT.JD[0], PRESENT.SW[1]]] }), mv('SD', [474, 300], 'E', { via: [[474, 346]] })],
         toRow(SNAKE, NE_ROW),
         mv('SD', NE_SD_LEFT, 'S', { via: [[NE_SD_LEFT[0], NE_ROW.SD[1]]] }))),
-    beat('The WM addresses the Candidates; the JD steps out in front of the line, midway between the second and third Candidates and facing them all, and makes the appeal',
+    beat('The WM addresses the Candidates; the JD steps out in front of the line, midway between the second and third Candidates and facing them all, and makes the appeal to each Candidate in turn, who answers him',
       // (He steps out S of the line and goes E along in front of it.)
       seq(say('WM', 'Addresses', 'C1', 3), mv('JD', NE_APPEAL, 'N', { via: [[NE_ROW.JD[0], NE_APPEAL[1]]] }),
-        say('JD', 'Appeals', 'C2', 1.8), say('C1', 'Answer', 'JD', 1.2))),
+        ...each((c) => seq(say('JD', 'Appeals', c, 1.6), say(c, 'Answers', 'JD', 1.2))))),
     beat("The JD turns to the WM and reports, then returns to his place on the first Candidate's right",
       seq(face('JD', 'WM'), R.sign('JD', 'EA'), say('JD', 'Reports', 'WM', 1.8), R.cut('JD'),
         mv('JD', NE_ROW.JD, 'S', { via: [[NE_ROW.JD[0], NE_APPEAL[1]]] }), say('WM', 'Explains', 'C1', 2.4))),
@@ -474,15 +476,78 @@ window.Tessellate = window.Tessellate || {};
   const NE_WM = [(NE_ROW.C2[0] + NE_ROW.C3[0]) / 2, NE_ROW.C2[1] - 88];
   const wtStep = () => Object.assign({}, M1.steps[9], { beats: [
     beat('The WM leaves his pedestal by the S side and comes to stand in front of the Candidates, midway between the second and third',
-      mv('WM', NE_WM, 'N', { via: [[40, NE_WM[1]]] })),
+      mv('WM', NE_WM, 'N', { via: WM_OUT })),
     beat('The WM explains the working tools', say('WM', 'Explains the working tools', 'C2', 4)),
     beat('The WM returns to his seat round the N side of his pedestal',
-      mv('WM', 'home', 'W', { via: [[104, NE_WM[1]], [104, 330], [40, 330]] })),
+      mv('WM', 'home', 'W', { via: [[112, NE_WM[1]], [112, 330], [40, 330]] })),
     ...M1.steps[9].beats.slice(2),
   ] });
   // Where the JD stands to make the appeal: three squares in front of the row, midway between the
   // second and third Candidates.
   const NE_APPEAL = [(NE_ROW.C2[0] + NE_ROW.C3[0]) / 2, NE_ROW.C2[1] - 66];
+  // Leaving the Lodge: out through the door and a little loop outside (clear of those already out),
+  // coming back to his place facing the door, the first Candidate nearest it.
+  // (Their places outside stand a little back from the door, so the others can still get out past them.)
+  const EXIT = [[758, 410], [802, 410], [846, 410], [890, 410]];
+  // Inside the door: the Candidate a little S of the doorway, so he can walk straight out, his Deacon
+  // on his right (the pair arrive heading W with the Candidate on the S).
+  const EXIT_FROM = [656, 408];
+  const EXIT_GUIDE = [656, 452];
+  const leaveAndLoop = (c, i) => mv(c, EXIT[i], 'E', { via: ['threshold', [740, 455], [EXIT[i][0] + 12, 452]] });
+  // Each Deacon's way back to his seat from beside the door.
+  const DEACON_HOME = { JD: { via: [[610, 300], [610, 180]] }, AD1: { via: [[610, 300], [610, 90], [170, 90]] }, AD2: { via: [[610, 300], [610, 90], [218, 90]] }, SD: { via: [[400, 330], [150, 330]] } };
+  // The return: reported at the door as before; then admitted as at first (the Tyler bringing each
+  // Candidate to the door, his Deacon collecting him into the line in the West), saluting the WM in
+  // place of kneeling; the Charge; then each taken to his seat.
+  const returnStep = () => {
+    const back = M1.steps[11];
+    // The Tyler fetches each Candidate in turn, going back for the next as soon as he has handed the
+    // last over at the door.
+    const fetch = (c, i) => seq(mv('TY', [EXIT[i][0], 366], 'E'), esc('TY', c, OUT[0], [748, 366], 'E'));
+    const admitFrom = (i) => {
+      const c = CANDS[i];
+      const inside = seq(mv(c, 'threshold', 'E'), collect(c));
+      // (Each waits at the door a moment, until the one before has been led away from just inside it.)
+      if (i === 0) return [inside, admitFrom(1)];
+      return seq(fetch(c, i), { wait: 1.5 }, i === CANDS.length - 1 ? inside : [inside, admitFrom(i + 1)]);
+    };
+    // The seats on the N side (the fourth Candidate nearest the E, as in the first version), and where
+    // each pair goes to reach them from the row in the NE, all at once.
+    const SEAT = { C4: R.SEATS_N[0], C3: R.SEATS_N[1], C2: R.SEATS_N[2], C1: R.SEATS_N[3] };
+    return Object.assign({}, back, { beats: [
+      ...back.beats.slice(0, 3),
+      beat('The IG goes to the door; the Deacons and Assistant Deacons line up from the NW point going S, facing N, to await their Candidates',
+        mv('IG', 'door', 'W'), dr('JD', COLUMN.JD, 'N'), dr('AD1', COLUMN.AD1, 'N'), { delay: 1.2, ...dr('AD2', COLUMN.AD2, 'N') },
+        dr('SD', COLUMN.SD, 'N', { delay: 2.5 })),
+      beat('The IG opens the door and stands aside; the first Candidate is admitted, and the JD collects him and leads him to the head of the line in the West, then goes to the S end of the line; meanwhile the Tyler brings each of the others to the door in turn, going back for the next as soon as the one before is admitted, and each Deacon collects his Candidate and leads him to his place in the line',
+        seq({ door: 'open', by: 'IG' }, mv('IG', 'IGaside', 'S'), admitFrom(0))),
+      beat('The IG closes the door and resumes his seat; the Candidates salute the WM',
+        seq({ door: 'closed', by: 'IG' }, mv('IG', 'home', 'E')), salute(CANDS, 'EA')),
+      beat("The JD and SD step behind the first and fourth Candidates; the Deacons lead the Candidates round the Lodge as before, into the row in the NE part of the Lodge facing S, the JD on the first Candidate's right and the SD on the fourth's left",
+        seq([mv('JD', [488, SLOT.C1[1]], 'E', { via: [[488, 125]] }), mv('SD', [488, SLOT.C4[1]], 'E', { via: [[488, 355]] })],
+          toRow([[SLOT.C1[0] + 21, SNAKE[0][1]], ...SNAKE.slice(1)], NE_ROW),
+          mv('SD', NE_SD_LEFT, 'S', { via: [[NE_SD_LEFT[0], NE_ROW.SD[1]]] }))),
+      beat('The WM leaves his pedestal by the S side and comes to stand in front of the Candidates, where he gave the working tools',
+        mv('WM', NE_WM, 'N', { via: WM_OUT })),
+      beat('The WM delivers the Charge', say('WM', 'Delivers the Charge', 'C2', 5)),
+      beat('The WM returns to his seat round the N side of his pedestal',
+        mv('WM', 'home', 'W', { via: [[112, NE_WM[1]], [112, 330], [40, 330]] })),
+      beat('Once the WM is seated, the Deacons take the Candidates to their seats on the N side, all together',
+        // The fourth and third pairs turn to face N and go straight to their seats in the E (the AD
+        // stepping round to his Candidate's right once the fourth is away); the first and second turn
+        // to face W, each Deacon on his Candidate's right, and go W along the line and N into their seats.
+        seq([face('C4', 'N'), face('SD', 'N')], esc('SD', 'C4', SEAT.C4, [128, 410], 'S')),
+        seq([face('C3', 'N'), { delay: 1.5, ...mv('AD2', [194, 295], 'N', { via: [[194, 337]] }) }],
+          R.seatHim('AD2', 'C3', SEAT.C3, [206, 400], 'S')),
+        seq([face('C1', 'W'), mv('JD', [NE_ROW.C1[0], NE_ROW.C1[1] + 42], 'W', { via: [[NE_ROW.JD[0], NE_ROW.C1[1] + 42]] })],
+          R.seatHim('JD', 'C1', SEAT.C1, [SEAT.C1[0] - 42, 404], 'S', { via: [[SEAT.C1[0] - 21, NE_ROW.C1[1] + 21]] })),
+        { delay: 2.4, ...seq(face('C2', 'W'), face('AD1', 'W'),
+          R.seatHim('AD1', 'C2', SEAT.C2, [SEAT.C2[0] - 42, 404], 'S', { via: [[SEAT.C2[0] - 21, NE_ROW.C2[1] + 21]] })) }),
+      beat('The Deacons return to their seats',
+        mv('SD', 'home', 'S'), dr('AD2', 'home', 'N', { delay: 0.3 }), dr('AD1', 'home', 'N', { delay: 1.6 }),
+        mv('JD', 'home', 'E', { via: [[610, 300], [610, 180]], delay: 0.6 })),
+    ] });
+  };
   const wardensBeats = () => [
     beat("The JD and the first Candidate set off S towards the JW, then W into their place before him, where the line stood when he said 'Enter free'; each Assistant Deacon in turn, and then the SD, comes to the right of his Candidate and follows the pair ahead; the line halts facing S, the JD and SD at either end and the Assistant Deacons behind their Candidates",
       toJW(0)),
@@ -694,18 +759,17 @@ window.Tessellate = window.Tessellate || {};
                 ...({ JD: [mv('JD', PRESENT.SW, 'E', { via: [[474, PRESENT.SW[1]]] })],
                   SD: [mv('SD', PRESENT.SD, 'E', { via: [[474, 346]] })] }[g] || [])) })))),
           beat('The Candidates salute the WM as Masons before leaving the Lodge', salute(CANDS, 'EA')),
-          beat('The JD and SD step behind the first and fourth Candidates; the Deacons lead the Candidates, the first leading, S down the back of the line, W along the S and N up the W side to the door; the IG goes ahead, opens it and stands aside',
+          beat("The JD and SD step behind the first and fourth Candidates; the IG goes ahead to the door, opens it and stands aside; the Deacons lead the Candidates, the first leading, S down the back of the line, W along the S and N up the W side to the door; each Candidate leaves the Lodge as soon as he reaches it and turns round outside to face the door, the first nearest it, and his Deacon goes straight back to his seat; the IG closes the door and resumes his seat",
             seq(mv('IG', 'door', 'W'), { door: 'open', by: 'IG' }, mv('IG', 'IGaside', 'S')),
             seq([mv('SD', [474, PRESENT.C4[1]], 'E', { via: [[474, 346]] }), mv('JD', PRESENT.JD, 'E', { via: [[474, PRESENT.SW[1]]] })],
-              { procession: PAIRS, route: [[453, 130], [550, 130], [550, 290], [650, 408]] })),
-          beat('The Candidates leave the Lodge one after another; the IG closes the door',
-            seq({ procession: CANDS, route: ['threshold', [886, 410]] }, { door: 'closed', by: 'IG' })),
-          beat('The Deacons and the IG resume their seats, each going directly as soon as his way is clear: the SD first, then AD2, AD1 and the JD',
-            mv('IG', 'home', 'E'), mv('SD', 'home', 'S', { via: [[400, 330], [150, 330]] }), mv('AD2', 'home', 'N', { delay: 0.6 }),
-            mv('AD1', 'home', 'N', { delay: 1.2 }), mv('JD', 'home', 'E', { delay: 1.8, via: [[600, 300], [600, 180]] })),
+              PAIRS.map(([g, c], i) => ({ delay: 1 + i * 3.2, ...seq(
+                esc(g, c, EXIT_FROM, EXIT_GUIDE, 'W', { via: [[453, 130], [550, 130], [550, 430]], turnRadius: 30 }),
+                [leaveAndLoop(c, i), { delay: 0.8, ...mv(g, 'home', null, DEACON_HOME[g]) },
+                  // As soon as the last is out, the IG closes the door and returns to his seat.
+                  ...(i === PAIRS.length - 1 ? [seq({ wait: 1.2 }, { door: 'closed', by: 'IG' }, mv('IG', 'home', 'E'))] : [])]) })))),
         ],
       },
-      ...M1.steps.slice(11),
+      returnStep(),
     ],
   });
 })();
