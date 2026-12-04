@@ -68,6 +68,9 @@ def main():
     html = (ROOT / 'index.html').read_text(encoding='utf-8')
     html = re.sub(r'\s*<script src="data/[^"]+"></script>', '', html)
     html = html.replace('<script src="js/app.js"></script>', '<script src="js/gate.js"></script>')
+    # The Locations tick box is for working on the floorwork, not for the release.
+    html, n = re.subn(r'\s*<label class="opt check"><input type="checkbox" id="optPlaces"> Locations</label>', '', html)
+    assert n == 1, 'Locations tick box not found in index.html'
     html = html.replace('</head>', '  <link rel="stylesheet" href="css/gate.css">\n</head>')
     gate = (ROOT / 'release' / 'gate.html').read_text(encoding='utf-8').replace('{{version}}', args.version)
     html = html.replace('<body>', '<body class="locked">\n' + gate, 1)

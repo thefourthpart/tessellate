@@ -960,8 +960,11 @@
     $('scrub').addEventListener('input', (e) => { setPlaying(false); seek(+e.target.value); });
     $('speed').addEventListener('change', (e) => (rate = +e.target.value));
     $('optRoutes').addEventListener('change', () => { shownBeat = -1; render(); });
-    const showPlaces = () => svg.classList.toggle('show-places', $('optPlaces').checked);
-    $('optPlaces').addEventListener('change', showPlaces); showPlaces();
+    // (The release has no Locations tick box.)
+    if ($('optPlaces')) {
+      const showPlaces = () => svg.classList.toggle('show-places', $('optPlaces').checked);
+      $('optPlaces').addEventListener('change', showPlaces); showPlaces();
+    }
     $('follow').addEventListener('change', (e) => {
       follow = e.target.value;
       svg.classList.toggle('following', !!follow);
