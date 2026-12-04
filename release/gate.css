@@ -21,3 +21,4 @@ body:not(.locked) .gate { display: none; }
 }
 .gate-btn:disabled { opacity: .6; cursor: wait; }
 .gate-version { font-size: 11px; color: var(--ink-3); margin: 14px 0 0; }
+.gate-error a { color: var(--navy-700); font-weight: 600; }

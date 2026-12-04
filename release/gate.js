@@ -30,6 +30,19 @@
   }
 
   async function attempt(password, quiet) {
+    // Browsers only allow the decryption on a secure page (and in a frame, only if every page around
+    // it is secure too), so say so and offer the secure address rather than failing vaguely.
+    if (!window.isSecureContext || !(window.crypto && crypto.subtle)) {
+      const err = $('gateError');
+      err.textContent = "Your browser won't unlock the floorwork on this page because it isn't secure. ";
+      const a = document.createElement('a');
+      a.href = location.href.replace(/^http:/, 'https:');
+      a.target = '_top';
+      a.textContent = 'Open Tessellate securely';
+      err.appendChild(a);
+      err.hidden = false;
+      return;
+    }
     $('gateBtn').disabled = true;
     $('gateError').hidden = true;
     try {
