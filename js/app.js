@@ -683,12 +683,11 @@
   // Default: the first ceremony in the picker, and the first candidate option (Single).
   let choice = { ceremony: CEREMONIES[0].id, candidates: Object.keys(CANDIDATES)[0] };
 
-  // Which ceremonies are offered, set in the admin pop-out and kept in this browser. Each degree is
-  // offered for single and multiple candidates separately ('first-single'); the rest by their id.
-  const AVAIL_KEY = 'tessellate-available';
-  const AVAIL_DEFAULT = ['first-single', 'first-multiple'];
-  let available = (() => { try { return JSON.parse(localStorage.getItem(AVAIL_KEY)) || AVAIL_DEFAULT; } catch (e) { return AVAIL_DEFAULT; } })();
-  const isOn = (key) => available.includes(key);
+  // Which ceremonies are offered: all of them, unless a build sets window.TessellateConfig.available
+  // (the public release offers only the First Degree). Each degree is listed for single and multiple
+  // candidates separately ('first-single'); the rest by their id.
+  const available = (window.TessellateConfig && window.TessellateConfig.available) || null;
+  const isOn = (key) => !available || available.includes(key);
   const offered = (def) => (def.degree ? Object.keys(CANDIDATES).some((c) => isOn(def.id + '-' + c)) : isOn(def.id));
   function fillPicker() {
     const pick = $('ceremony');
@@ -704,7 +703,7 @@
   function choose(next) {
     choice = Object.assign({}, choice, next);
     let def = CEREMONIES.find((c) => c.id === choice.ceremony) || CEREMONIES[0];
-    // Only what the admin has made available (anything else goes to the first that is).
+    // Only what this build offers (anything else goes to the first that is).
     if (!offered(def)) {
       const first = CEREMONIES.find(offered);
       if (first && first !== def) return choose({ ceremony: first.id });
@@ -946,66 +945,10 @@
     });
   }
 
-  // ---------- Admin ----------
-  // Opened by clicking the name, top left. The password only keeps the settings out of casual reach:
-  // it is checked here in the page, so it is no protection against anyone who reads the source.
-  const ADMIN_PASSWORD = 'mosaic';
-  function adminInit() {
-    const dlg = $('admin');
-    const unlocked = () => sessionStorage.getItem('tessellate-admin') === 'yes';
-    const show = () => {
-      $('adminLock').hidden = unlocked();
-      $('adminBody').hidden = !unlocked();
-      $('adminError').hidden = true;
-      $('adminPass').value = '';
-      dlg.showModal();
-      (unlocked() ? dlg.querySelector('.admin-body input') : $('adminPass')).focus();
-    };
-    $('brand').addEventListener('click', show);
-    $('adminLock').addEventListener('submit', (e) => {
-      e.preventDefault();
-      if ($('adminPass').value !== ADMIN_PASSWORD) { $('adminError').hidden = false; $('adminPass').select(); return; }
-      sessionStorage.setItem('tessellate-admin', 'yes');
-      show();
-    });
-    dlg.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-
-    // One tick box per ceremony; for each degree, one each for single and multiple candidates.
-    const list = $('adminCeremonies');
-    const box = (key, label, indent) => {
-      const l = document.createElement('label');
-      l.className = 'admin-check' + (indent ? ' indent' : '');
-      l.innerHTML = '<input type="checkbox"><span></span>';
-      l.lastChild.textContent = label;
-      const cb = l.firstChild;
-      cb.checked = isOn(key);
-      cb.addEventListener('change', () => {
-        const next = cb.checked ? [...available, key] : available.filter((k) => k !== key);
-        // At least one ceremony must stay available.
-        if (!next.length) { cb.checked = true; return; }
-        available = next;
-        localStorage.setItem(AVAIL_KEY, JSON.stringify(available));
-        fillPicker();
-        choose({});
-      });
-      list.appendChild(l);
-    };
-    CEREMONIES.forEach((c) => {
-      if (!c.degree) return box(c.id, c.label);
-      const g = document.createElement('div');
-      g.className = 'admin-group';
-      g.textContent = c.label;
-      list.appendChild(g);
-      Object.keys(CANDIDATES).forEach((k) => box(c.id + '-' + k, k === 'single' ? 'Single' : 'Multiple', true));
-    });
-  }
-
   function init() {
     planInit();
     const pick = $('ceremony');
     fillPicker();
-    adminInit();
     pick.addEventListener('change', () => choose({ ceremony: pick.value }));
     $('candidates').querySelectorAll('button').forEach((b) =>
       b.addEventListener('click', () => choose({ candidates: b.dataset.value })));
@@ -1017,12 +960,7 @@
     $('scrub').addEventListener('input', (e) => { setPlaying(false); seek(+e.target.value); });
     $('speed').addEventListener('change', (e) => (rate = +e.target.value));
     $('optRoutes').addEventListener('change', () => { shownBeat = -1; render(); });
-    // Locations (in the admin pop-out), kept in this browser.
-    $('optPlaces').checked = localStorage.getItem('tessellate-locations') === 'on';
-    const showPlaces = () => {
-      svg.classList.toggle('show-places', $('optPlaces').checked);
-      localStorage.setItem('tessellate-locations', $('optPlaces').checked ? 'on' : 'off');
-    };
+    const showPlaces = () => svg.classList.toggle('show-places', $('optPlaces').checked);
     $('optPlaces').addEventListener('change', showPlaces); showPlaces();
     $('follow').addEventListener('change', (e) => {
       follow = e.target.value;

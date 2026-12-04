@@ -1,0 +1,47 @@
+# Publishes the release (First Degree only, behind the password) to GitHub Pages whenever a
+# version tag such as v1.0 is pushed; it appears at www.thefourthpart.com/tessellate.
+# Needs the repository secret TESSELLATE_PASSWORD, and the github-pages environment must allow
+# deployments from tags matching v*.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install cryptography
+      - name: Build the release
+        env:
+          TESSELLATE_PASSWORD: ${{ secrets.TESSELLATE_PASSWORD }}
+        run: python tools/build_release.py --out _site --version "${GITHUB_REF_NAME}"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

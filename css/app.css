@@ -59,28 +59,6 @@ body {
   border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 14px;
 }
 .ceremony-picker option { color: var(--ink); }
-.brand { cursor: pointer; user-select: none; }
-
-/* ---------- Admin (opened from the name, top left) ---------- */
-.admin {
-  border: 1px solid #d8cfb8; border-top: 3px solid var(--gold); border-radius: var(--radius);
-  padding: 18px 22px; width: min(380px, 92vw); color: var(--ink); background: #fff;
-  box-shadow: 0 12px 40px rgba(7,22,48,.3);
-}
-.admin::backdrop { background: rgba(7,22,48,.45); }
-.admin h2 { font-family: var(--serif); font-size: 24px; color: var(--navy-900); margin: 0 0 12px; }
-.admin-field { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
-.admin-field input { font: inherit; font-size: 15px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.admin-error { color: var(--maroon); font-size: 13px; margin-top: 8px; }
-.admin-error[hidden], .admin-body[hidden], .admin-lock[hidden] { display: none; }
-.admin-sub { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin: 14px 0 6px; }
-.admin-list { display: grid; gap: 4px; }
-.admin-group { font-size: 13px; color: var(--ink-3); margin-top: 4px; }
-.admin-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); cursor: pointer; }
-.admin-check.indent { padding-left: 16px; }
-.admin-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.admin-btn { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
-.admin-btn.primary { background: var(--navy-900); border-color: var(--navy-900); color: #fff; }
 
 /* ---------- Layout ---------- */
 .layout {

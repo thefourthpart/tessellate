@@ -1,0 +1,19 @@
+  <div class="gate" id="gate">
+    <form class="gate-card" id="gateForm">
+      <svg class="gate-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <g transform="rotate(45 16 16)">
+          <rect x="6" y="6" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <rect x="9" y="9" width="7" height="7" fill="currentColor"/>
+          <rect x="16" y="16" width="7" height="7" fill="currentColor"/>
+        </g>
+      </svg>
+      <h1>Tessellate</h1>
+      <p class="gate-sub">Floorwork trainer</p>
+      <label class="gate-field">Password
+        <input type="password" id="gatePass" autocomplete="current-password" autofocus>
+      </label>
+      <div class="gate-error" id="gateError" hidden></div>
+      <button type="submit" class="gate-btn" id="gateBtn">Enter</button>
+      <p class="gate-version">{{version}}</p>
+    </form>
+  </div>

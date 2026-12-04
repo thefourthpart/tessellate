@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand" id="brand">
+    <div class="brand">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
         <g transform="rotate(45 16 16)">
           <rect x="6" y="6" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"/>
@@ -104,6 +104,7 @@
         </label>
         <label class="opt check"><input type="checkbox" id="optPause"> Pause after each beat</label>
         <label class="opt check"><input type="checkbox" id="optRoutes"> Show routes</label>
+        <label class="opt check"><input type="checkbox" id="optPlaces"> Locations</label>
       </div>
     </section>
 
@@ -126,30 +127,6 @@
       </details>
     </aside>
   </main>
-
-  <dialog class="admin" id="admin" aria-label="Admin">
-    <form class="admin-lock" id="adminLock">
-      <h2>Admin</h2>
-      <label class="admin-field">Password
-        <input type="password" id="adminPass" autocomplete="off">
-      </label>
-      <div class="admin-error" id="adminError" hidden>That isn't the password.</div>
-      <div class="admin-actions">
-        <button type="button" class="admin-btn" data-close>Cancel</button>
-        <button type="submit" class="admin-btn primary">Unlock</button>
-      </div>
-    </form>
-    <div class="admin-body" id="adminBody" hidden>
-      <h2>Admin</h2>
-      <div class="admin-sub">Ceremonies available</div>
-      <div class="admin-list" id="adminCeremonies"></div>
-      <div class="admin-sub">Display</div>
-      <label class="admin-check"><input type="checkbox" id="optPlaces"> Locations</label>
-      <div class="admin-actions">
-        <button type="button" class="admin-btn primary" data-close>Done</button>
-      </div>
-    </div>
-  </dialog>
 
   <script src="js/engine.js"></script>
   <script src="data/lodge.js"></script>
